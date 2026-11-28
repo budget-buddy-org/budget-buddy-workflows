@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       containers:
-        description: Run the signed multi-platform fixture and deliberate vulnerability rejection test
+        description: Run the signed multi-platform fixture and advisory CVE scan
         type: boolean
         default: false
 

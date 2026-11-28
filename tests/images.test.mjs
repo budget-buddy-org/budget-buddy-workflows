@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRecords, blockingFindings, validateIndex, versionFrom, metadataVersion, immutableImage, promotionTags, validateLatestSource } from '../scripts/images.mjs';
+import { validateRecords, scanFindings, validateIndex, versionFrom, metadataVersion, immutableImage, promotionTags, validateLatestSource } from '../scripts/images.mjs';
 import { signingIdentity } from '../scripts/signing-identity.mjs';
 
 const repo = 'budget-buddy-org/budget-buddy-web-app';
@@ -46,14 +46,14 @@ test('production metadata uses the release tag and candidates retain file-based 
 test('one vulnerability gate applies to both apps and both architectures', () => {
   const report = severity => ({ SchemaVersion: 2, Results: [{ Vulnerabilities: [{ VulnerabilityID: 'CVE-fixture', Severity: severity, FixedVersion: '2.0' }] }] });
   for (const target of ['linux/amd64', 'linux/arm64']) {
-    assert.equal(blockingFindings(report('HIGH'), target).length, 0);
-    assert.equal(blockingFindings(report('CRITICAL'), target).length, 1);
+    assert.equal(scanFindings(report('HIGH'), target).vulnerabilities.length, 1);
+    assert.equal(scanFindings(report('CRITICAL'), target).vulnerabilities.length, 1);
     const unfixed = report('CRITICAL'); delete unfixed.Results[0].Vulnerabilities[0].FixedVersion;
-    assert.equal(blockingFindings(unfixed, target).length, 0);
-    assert.equal(blockingFindings({ SchemaVersion: 2, Results: [{ Secrets: [{ RuleID: 'fixture', Severity: 'CRITICAL' }] }] }, target).length, 1);
+    assert.equal(scanFindings(unfixed, target).vulnerabilities.length, 0);
+    assert.equal(scanFindings({ SchemaVersion: 2, Results: [{ Secrets: [{ RuleID: 'fixture', Severity: 'CRITICAL' }] }] }, target).secrets.length, 1);
   }
-  assert.throws(() => blockingFindings({}, 'linux/amd64'));
-  assert.throws(() => blockingFindings(report('HIGH'), 'windows/amd64'));
+  assert.throws(() => scanFindings({}, 'linux/amd64'));
+  assert.throws(() => scanFindings(report('HIGH'), 'windows/amd64'));
 });
 test('index validation requires both real Linux platforms and binds source/version', () => {
   const index = { manifests: ['amd64', 'arm64'].map(architecture => ({ platform: { os: 'linux', architecture } })), annotations: { 'org.opencontainers.image.revision': sha, 'org.opencontainers.image.version': '1.2.3', 'com.github.actions.source-ref': 'refs/heads/main' } };

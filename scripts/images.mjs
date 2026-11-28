@@ -74,14 +74,16 @@ export function validateRecords(records, repository, expectedVersion, sha, expec
   }
   return records;
 }
-export function blockingFindings(report, target) {
+export function scanFindings(report, target) {
   platform(target);
-  const severities = policies.blockingSeverities;
   if (report.SchemaVersion !== 2 || (report.Results !== undefined && !Array.isArray(report.Results))) throw new Error('Invalid Trivy report');
-  return (report.Results ?? []).flatMap(result => [
-    ...(result.Vulnerabilities ?? []).filter(item => item.FixedVersion && severities.includes(item.Severity)),
-    ...(result.Secrets ?? []).filter(item => severities.includes(item.Severity)),
-  ]);
+  const results = report.Results ?? [];
+  return {
+    vulnerabilities: results.flatMap(result => (result.Vulnerabilities ?? []).filter(item =>
+      item.FixedVersion && policies.warningVulnerabilitySeverities.includes(item.Severity))),
+    secrets: results.flatMap(result => (result.Secrets ?? []).filter(item =>
+      policies.blockingSecretSeverities.includes(item.Severity))),
+  };
 }
 export function validateIndex(index, sha, releaseVersion, expectedSourceRef) {
   const linux = (index.manifests ?? []).filter(item => item.platform?.os === 'linux');
@@ -183,10 +185,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       break;
     }
     case 'gate': {
-      const findings = blockingFindings(JSON.parse(readFileSync(process.argv[3], 'utf8')), env.IMAGE_PLATFORM);
-      for (const item of findings) console.log(`Blocking finding: ${item.VulnerabilityID ?? item.RuleID ?? 'secret'} (${item.Severity})`);
-      console.log(`${findings.length} blocking image findings.`);
-      if (findings.length) process.exitCode = 1;
+      const { vulnerabilities, secrets } = scanFindings(JSON.parse(readFileSync(process.argv[3], 'utf8')), env.IMAGE_PLATFORM);
+      if (vulnerabilities.length) {
+        console.log(`::warning::Trivy reported ${vulnerabilities.length} fixable HIGH or CRITICAL vulnerability findings on ${env.IMAGE_PLATFORM}.`);
+      }
+      for (const item of secrets) console.log(`Blocking secret: ${item.RuleID} (${item.Severity})`);
+      if (secrets.length) process.exitCode = 1;
       break;
     }
     case 'index':

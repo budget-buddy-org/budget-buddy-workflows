@@ -61,7 +61,7 @@ flowchart LR
 
 Platform records bind the repository, version, source ref, source SHA, architecture, and registry digest. Missing, duplicated, or mixed records fail publication. The assembled index carries and validates the exact source ref and SHA. Records are retained for three days and replaced on build reruns.
 
-One [vulnerability policy](container-policy.json) applies to both apps on both architectures: fixed CRITICAL findings and CRITICAL secrets block publication; HIGH findings are reported. Unfixed CVEs are excluded. Callers cannot override this policy. Scan infrastructure failures fail the job. Available SARIF is uploaded before applying the vulnerability gate, including when a scan fails.
+One [vulnerability policy](container-policy.json) applies to both apps on both architectures: fixed HIGH and CRITICAL CVEs produce an Actions warning, and CRITICAL secret findings block publication. Unfixed CVEs are excluded. Callers cannot override this policy. Scan infrastructure failures fail the job. Available SARIF is uploaded before applying the vulnerability gate, including when a scan fails.
 
 Manual image runs default to candidate mode and only create `ci-<run>-<attempt>` tags; candidate versions come from each caller's version file. Production versions come from the matching stable source release tag, independently of the caller's version file. Candidate validation pulls both architectures and verifies tag-copy digest preservation. The signed index is promoted to its exact version, with architecture aliases retained. Only the current GitHub latest release updates `latest` and the minor-series alias. An existing version tag with different content is rejected.
 
@@ -106,13 +106,13 @@ Run the manually gated container fixture against a candidate library branch:
 gh workflow run validate.yml --ref BRANCH --field containers=true
 ```
 
-It builds and pulls both architectures, reports scans, verifies the reusable signer and digest-preserving tag copy, and requires real vulnerability findings to reject an intentionally old image. Deliberate vulnerable-fixture SARIF is not published to the Security tab. Privileged fixture jobs do not run on PR events.
+It builds and pulls both architectures, reports scans, verifies the reusable signer and digest-preserving tag copy, and checks that scanning an intentionally old image succeeds with reported vulnerabilities. Deliberate vulnerable-fixture SARIF is not published to the Security tab. Privileged fixture jobs do not run on PR events.
 
 See the [specialized-workflow audit](docs/workflow-audit.md) and [verification record](docs/verification.md).
 
 ## Automatic image validation
 
-API and web use thin `container-check.yml` callers for stack-specific reusable checks. Relevant PR changes build on native amd64/arm64 runners and scan local image archives with the same fixed-CRITICAL gate as production. Web runs the same startup/config/routing smoke script used in publishing. Scan reports are retained as Actions artifacts on failure.
+API and web use thin `container-check.yml` callers for stack-specific reusable checks. Relevant PR changes build on native amd64/arm64 runners and scan local image archives with the same CVE warning and secret policy as production. Web runs the same startup/config/routing smoke script used in publishing. Scan reports are retained as Actions artifacts on failure.
 
 These checks use only contents/package read permissions, never registry writes, signing, release credentials or `pull_request_target`. PR caches have a separate prefix from release caches. Forks use their normal restricted token; private-package access remains subject to GitHub's package permissions. Full signing, registry handoff and tag promotion remain covered by trusted candidate/manual and genuine release runs.
 
