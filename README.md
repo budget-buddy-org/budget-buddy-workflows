@@ -81,6 +81,8 @@ Verification checks the exact signer identity, `https://token.actions.githubuser
 
 ## Compatibility and updates
 
+The release App creates rollout, runtime-update and managed release commits through GitHub’s Git API. The workflow verifies the signature and staged tree before pushing. For a pending unsigned rollout, automation can repair the existing PR when it reproduces the exact tree on the same parent.
+
 Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API and web. It also reconciles `packageManager`, pnpm lock metadata and the web Docker Node default. Lockfile regeneration disables lifecycle scripts and pnpm hooks. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
 
 The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all three consumer repositories and have Workflows write permission to update `.github/workflows`.

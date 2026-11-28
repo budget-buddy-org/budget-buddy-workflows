@@ -17,7 +17,7 @@ test('managed profiles resolve plugins from the locked tooling installation', as
 
 test('contracts preserve generated Swift and spec changes in the release commit', async () => {
   const config = await configuration('contracts');
-  const git = config.plugins.find(([plugin]) => /@semantic-release\/git\//.test(plugin))[1];
+  const git = config.plugins.find(([plugin]) => plugin.endsWith('/signed-release.mjs'))[1];
   assert.ok(git.assets.includes('Sources/BudgetBuddyContracts/'));
   assert.ok(git.assets.includes('specs/openapi.yaml'));
   const exec = config.plugins.find(([plugin]) => /@semantic-release\/exec\//.test(plugin))[1];

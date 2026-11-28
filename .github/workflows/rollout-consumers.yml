@@ -80,6 +80,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           NODE_AUTH_TOKEN: ${{ github.token }}
+          LIBRARY_READ_TOKEN: ${{ github.token }}
           LIBRARY_REVISION: ${{ needs.select.outputs.revision }}
           CONSUMER: ${{ matrix.consumer }}
         run: node scripts/rollout-consumers.mjs update

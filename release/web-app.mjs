@@ -9,10 +9,9 @@ export default {
     ['@semantic-release/npm', { npmPublish: false }],
     '@semantic-release/github',
     [
-      '@semantic-release/git',
+      './signed-release.mjs',
       {
         assets: ['CHANGELOG.md', 'package.json'],
-        message: 'chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}',
       },
     ],
   ],
