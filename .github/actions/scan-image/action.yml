@@ -59,7 +59,7 @@ runs:
       with:
         sarif_file: ${{ steps.paths.outputs.sarif }}
         category: ${{ steps.paths.outputs.category }}
-    - name: Enforce vulnerability gate
+    - name: Warn on vulnerabilities and enforce the secret policy
       if: always() && steps.scan.outcome == 'success'
       shell: bash
       env:

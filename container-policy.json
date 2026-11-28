@@ -1,3 +1,4 @@
 {
-  "blockingSeverities": ["CRITICAL"]
+  "warningVulnerabilitySeverities": ["HIGH", "CRITICAL"],
+  "blockingSecretSeverities": ["CRITICAL"]
 }

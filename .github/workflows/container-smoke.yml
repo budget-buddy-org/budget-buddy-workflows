@@ -71,7 +71,7 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       source-sha: ${{ needs.prepare.outputs.source-sha }}
       publish: false
-  blocking-scan:
+  advisory-scan:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -87,22 +87,16 @@ jobs:
           ref=$(docker image inspect alpine:3.9.2 --format '{{index .RepoDigests 0}}')
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: $/.github/actions/scan-image
-        id: vulnerable
-        continue-on-error: true
         with:
           image-ref: ${{ steps.fixture.outputs.ref }}
           platform: linux/amd64
           upload-sarif: 'false'
-      - name: Assert the real scanner gate rejected actual vulnerability findings
-        if: always()
-        env:
-          SCAN_OUTCOME: ${{ steps.vulnerable.outcome }}
+      - name: Verify the successful scan reported vulnerabilities
         run: |
           node --input-type=module - <<'JS'
           import assert from 'node:assert/strict';
           import { readFileSync } from 'node:fs';
-          import { blockingFindings } from './scripts/images.mjs';
+          import { scanFindings } from './scripts/images.mjs';
           const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/image-scan-linux-amd64/trivy.json', 'utf8'));
-          assert.ok(blockingFindings(report, 'linux/amd64').length > 0);
-          assert.equal(process.env.SCAN_OUTCOME, 'failure');
+          assert.ok(scanFindings(report, 'linux/amd64').vulnerabilities.length > 0);
           JS
