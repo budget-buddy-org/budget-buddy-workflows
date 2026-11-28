@@ -14,8 +14,9 @@ export default {
     ['@semantic-release/exec', {
       prepareCmd: "sed -i 's/^version=.*/version=${nextRelease.version}/' gradle.properties",
     }],
-    ['./signed-release.mjs', {
+    ['@semantic-release/git', {
       assets: ['CHANGELOG.md', 'gradle.properties'],
+      message: 'chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}',
     }],
     '@semantic-release/github',
   ],

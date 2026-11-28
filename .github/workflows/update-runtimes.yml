@@ -36,9 +36,9 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           token: ${{ steps.app-token.outputs.token || github.token }}
-      - name: Look up stable releases and propose an update
+      - name: Look up stable releases
+        id: versions
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           UPDATE_APP_CONFIGURED: ${{ steps.credentials.outputs.configured }}
         run: |
           node scripts/update-runtimes.mjs
@@ -50,12 +50,14 @@ jobs:
             echo 'Configure RELEASE_BOT_ID and RELEASE_BOT_PRIVATE_KEY for budget-buddy-workflows to open runtime-update PRs without enabling workflow review approval.' >&2
             exit 1
           fi
-          branch=ci/update-runtimes
-          previous=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
-          git add runtime-versions.json
-          node scripts/signed-commit.mjs 'ci: update shared tool versions' "$branch" "$previous"
-          if [[ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]]; then
-            printf '%s\n' 'Update the centrally maintained stable Node, pnpm, Trivy, and Cosign releases. Shared CI regression tests and consumer rollout checks must pass before adoption.' > "$RUNNER_TEMP/runtime-pr.md"
-            gh pr create --head "$branch" --title 'ci: update shared tool versions' --body-file "$RUNNER_TEMP/runtime-pr.md"
-          fi
-          # The App token emits normal PR events, so regression checks run automatically.
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        if: steps.versions.outputs.changed == 'true'
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
+          branch: ci/update-runtimes
+          add-paths: runtime-versions.json
+          commit-message: 'ci: update shared tool versions'
+          title: 'ci: update shared tool versions'
+          body: Update the centrally maintained stable Node, pnpm, Trivy, and Cosign releases.

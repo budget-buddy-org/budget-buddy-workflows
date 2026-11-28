@@ -76,11 +76,25 @@ jobs:
           ref: main
           path: consumer
           token: ${{ steps.app.outputs.token }}
-      - name: Propose one consistent consumer update
+      - name: Prepare consumer update
+        id: prepare
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           NODE_AUTH_TOKEN: ${{ github.token }}
-          LIBRARY_READ_TOKEN: ${{ github.token }}
           LIBRARY_REVISION: ${{ needs.select.outputs.revision }}
           CONSUMER: ${{ matrix.consumer }}
         run: node scripts/rollout-consumers.mjs update
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        if: steps.prepare.outputs.propose == 'true'
+        with:
+          token: ${{ steps.app.outputs.token }}
+          sign-commits: true
+          path: consumer
+          base: main
+          branch: codex/update-shared-ci
+          commit-message: 'ci: align shared workflows and runtime metadata'
+          title: 'ci: align shared workflows and runtime metadata'
+          body: |
+            Adopt validated shared CI commit ${{ needs.select.outputs.revision }} across all workflow and action references.
+            Node ${{ steps.versions.outputs.node }} and pnpm ${{ steps.versions.outputs.pnpm }} apply to Node consumers.
+            https://github.com/${{ github.repository }}/commit/${{ needs.select.outputs.revision }}

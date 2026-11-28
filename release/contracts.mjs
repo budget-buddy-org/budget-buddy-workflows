@@ -22,7 +22,7 @@ export default {
     ],
     // Commits all prepare-phase changes (CHANGELOG, package.json, spec, Swift sources)
     [
-      "./signed-release.mjs",
+      "@semantic-release/git",
       {
         assets: [
           "package.json",
@@ -30,6 +30,8 @@ export default {
           "CHANGELOG.md",
           "Sources/BudgetBuddyContracts/",
         ],
+        message:
+          "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
       },
     ],
     // Creates GitHub Release — triggers the Publish workflow
