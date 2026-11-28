@@ -91,7 +91,7 @@ jobs:
           sign-commits: true
           path: consumer
           base: main
-          branch: codex/update-shared-ci
+          branch: ci/update-shared-ci
           commit-message: 'ci: align shared workflows and runtime metadata'
           title: 'ci: align shared workflows and runtime metadata'
           body: |

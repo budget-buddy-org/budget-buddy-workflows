@@ -26,7 +26,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const revision = process.env.LIBRARY_REVISION;
     const versions = JSON.parse(readFileSync(new URL('../runtime-versions.json', import.meta.url), 'utf8'));
     const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-    const branch = 'codex/update-shared-ci';
+    const branch = 'ci/update-shared-ci';
     const managerChanged = updateConsumer(root, revision, versions);
     if (managerChanged) {
       execFileSync('pnpm', ['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], { cwd: root, stdio: 'inherit' });
