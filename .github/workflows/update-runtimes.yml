@@ -36,9 +36,10 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           token: ${{ steps.app-token.outputs.token || github.token }}
-      - name: Look up stable releases and propose an update
+      - name: Look up stable releases
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
           UPDATE_APP_CONFIGURED: ${{ steps.credentials.outputs.configured }}
         run: |
           node scripts/update-runtimes.mjs
@@ -50,17 +51,4 @@ jobs:
             echo 'Configure RELEASE_BOT_ID and RELEASE_BOT_PRIVATE_KEY for budget-buddy-workflows to open runtime-update PRs without enabling workflow review approval.' >&2
             exit 1
           fi
-          branch=ci/update-runtimes
-          git switch -c "$branch"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add runtime-versions.json
-          git commit -m 'ci: update shared tool versions'
-          # Update only this automation-owned branch, with a lease on its remote head.
-          previous=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
-          git push "--force-with-lease=refs/heads/$branch:$previous" origin "$branch"
-          if [[ -z "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]]; then
-            printf '%s\n' 'Update the centrally maintained stable Node, pnpm, Trivy, and Cosign releases. Shared CI regression tests and consumer rollout checks must pass before adoption.' > "$RUNNER_TEMP/runtime-pr.md"
-            gh pr create --head "$branch" --title 'ci: update shared tool versions' --body-file "$RUNNER_TEMP/runtime-pr.md"
-          fi
-          # The App token emits normal PR events, so regression checks run automatically.
+          node scripts/propose-update.mjs

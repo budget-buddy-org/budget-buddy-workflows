@@ -76,7 +76,7 @@ jobs:
           ref: main
           path: consumer
           token: ${{ steps.app.outputs.token }}
-      - name: Propose one consistent consumer update
+      - name: Propose signed consumer update
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           NODE_AUTH_TOKEN: ${{ github.token }}
