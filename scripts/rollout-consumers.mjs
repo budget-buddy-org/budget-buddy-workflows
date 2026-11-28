@@ -3,6 +3,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { consumers, library, checkConsumer, updateConsumer } from './consumer-policy.mjs';
+import { proposeUpdate } from './propose-update.mjs';
 
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
 export function selectValidatedRevision(head, runs) {
@@ -25,19 +26,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const root = resolve('consumer');
     const revision = process.env.LIBRARY_REVISION;
     const versions = JSON.parse(readFileSync(new URL('../runtime-versions.json', import.meta.url), 'utf8'));
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-    const branch = 'ci/update-shared-ci';
     const managerChanged = updateConsumer(root, revision, versions);
     if (managerChanged) {
       execFileSync('pnpm', ['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], { cwd: root, stdio: 'inherit' });
     }
     console.log(JSON.stringify(checkConsumer(root, revision, versions)));
-    const changed = git('status', '--porcelain');
-    if (!changed) { console.log(`${name} is aligned`); process.exit(0); }
-    const fullName = `budget-buddy-org/${name}`;
-    const existing = JSON.parse(gh('pr', 'list', '--repo', fullName, '--head', branch, '--state', 'open', '--json', 'number'));
-    // Never overwrite human edits or a rollout still under review.
-    if (existing.length) { console.log(`Pending rollout: ${fullName}#${existing[0].number}; finish it before advancing`); process.exit(0); }
-    appendFileSync(process.env.GITHUB_OUTPUT, 'propose=true\n');
+    proposeUpdate({
+      cwd: root, repository: `budget-buddy-org/${name}`, base: 'main', branch: 'ci/update-shared-ci',
+      title: 'ci: align shared workflows and runtime metadata',
+      body: `Adopt validated shared CI commit https://github.com/${library}/commit/${revision} with Node ${versions.node} and pnpm ${versions.pnpm}.`,
+      paths: ['.github/workflows', 'package.json', 'pnpm-lock.yaml', 'Dockerfile'],
+    });
   } else throw new Error('Unknown rollout operation');
 }
