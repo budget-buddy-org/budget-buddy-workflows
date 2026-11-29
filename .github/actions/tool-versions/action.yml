@@ -1,5 +1,9 @@
 name: Shared tool versions
 description: Read the centrally maintained runtime and image-tool versions
+inputs:
+  working-directory:
+    description: Read application runtime pins from this directory when supplied
+    default: ''
 outputs:
   node:
     description: Node version
@@ -19,11 +23,25 @@ runs:
     - id: versions
       shell: bash
       env:
+        PROJECT_DIRECTORY: ${{ inputs.working-directory }}
         VERSIONS_FILE: ${{ github.action_path }}/../../../runtime-versions.json
       run: |
         node --input-type=commonjs - <<'JS'
         const fs = require('node:fs');
         const versions = JSON.parse(fs.readFileSync(process.env.VERSIONS_FILE));
+        const dir = process.env.PROJECT_DIRECTORY;
+        if (dir && fs.existsSync(dir + '/package.json')) {
+          const pkg = JSON.parse(fs.readFileSync(dir + '/package.json'));
+          if (pkg.packageManager) {
+            const match = /^pnpm@(\d+\.\d+\.\d+)(?:\+[^\s]+)?$/.exec(pkg.packageManager);
+            if (!match) throw new Error('Expected an exact pnpm version in packageManager');
+            versions.pnpm = match[1];
+          }
+          if (fs.existsSync(dir + '/Dockerfile')) {
+            const node = fs.readFileSync(dir + '/Dockerfile', 'utf8').match(/^ARG NODE_VERSION=(.+)$/m);
+            if (node) versions.node = node[1];
+          }
+        }
         for (const [name, value] of Object.entries(versions)) {
           if (!/^\d+\.\d+\.\d+$/.test(value)) throw new Error('Invalid ' + name + ' version');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);

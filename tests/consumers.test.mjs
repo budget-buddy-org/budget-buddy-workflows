@@ -25,8 +25,12 @@ test('consistency rejects mixed refs, floating refs and mismatched runtime metad
       assert.throws(() => checkConsumer(root, sha, versions), /same library/);
     }
     rmSync(join(root, '.github/workflows/other.yml'));
-    assert.throws(() => checkConsumer(root, sha, { ...versions, pnpm: '12.22.0' }), /packageManager/);
-    assert.throws(() => checkConsumer(root, sha, { ...versions, node: '27.0.0' }), /Docker/);
+    const app = checkConsumer(root, sha, { node: '27.0.0', pnpm: '12.22.0' });
+    assert.equal(app.node, versions.node);
+    assert.equal(app.pnpm, versions.pnpm);
+    writeFileSync(join(root, 'Dockerfile'), 'ARG NODE_VERSION=latest\n');
+    assert.throws(() => checkConsumer(root, sha, versions), /Docker/);
+    rmSync(join(root, 'Dockerfile'));
     writeFileSync(join(root, 'pnpm-lock.yaml'), '');
     assert.throws(() => checkConsumer(root, sha, versions), /lockfile/);
   } finally { rmSync(root, { recursive: true }); }
@@ -38,16 +42,16 @@ test('consumer policy rejects references to the retired repository name', () => 
     assert.throws(() => checkConsumer(root, sha, versions), /Every shared action\/workflow/);
   } finally { rmSync(root, { recursive: true }); }
 });
-test('coordinated edits preserve app scripts and require lock refresh only on pnpm changes', () => {
+test('shared revision updates preserve app runtime declarations and locks', () => {
   const root = fixture();
   try {
-    assert.equal(updateConsumer(root, next, versions), false);
+    const files = ['package.json', 'pnpm-lock.yaml', 'Dockerfile'];
+    const before = files.map(file => readFileSync(join(root, file), 'utf8'));
+    updateConsumer(root, next);
     assert.equal(checkConsumer(root, next, versions).revision, next);
-    assert.equal(updateConsumer(root, next, { node: '27.0.0', pnpm: '12.22.0' }), true);
-    assert.equal(JSON.parse(readFileSync(join(root, 'package.json'))).scripts.test, 'do-not-change');
-    assert.match(readFileSync(join(root, 'Dockerfile'), 'utf8'), /NODE_VERSION=27.0.0/);
-    assert.throws(() => updateConsumer(root, 'main', versions));
-  } finally { rmSync(root, { recursive: true }); }
+    assert.deepEqual(files.map(file => readFileSync(join(root, file), 'utf8')), before);
+    assert.throws(() => updateConsumer(root, 'main'), /Invalid/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 test('rollouts require successful push validation of current main, never PR or stale runs', () => {
   const good = { head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' };
@@ -65,7 +69,7 @@ test('Gradle consumers can remove Node tooling without breaking coordinated upda
     rmSync(join(root, 'Dockerfile'));
     assert.throws(() => checkConsumer(root, sha, versions), /Only Gradle/);
     writeFileSync(join(root, 'build.gradle.kts'), '');
-    assert.equal(updateConsumer(root, next, versions), false);
+    updateConsumer(root, next);
     assert.equal(checkConsumer(root, next, versions).revision, next);
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'stale');
     assert.throws(() => checkConsumer(root, next, versions), /obsolete lockfile/);
