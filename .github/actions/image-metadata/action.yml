@@ -37,6 +37,8 @@ runs:
   steps:
     - uses: $/.github/actions/tool-versions
       id: versions
+      with:
+        working-directory: .
     - id: metadata
       shell: bash
       env:

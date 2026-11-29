@@ -19,7 +19,7 @@ All consumers use the same full library commit SHA for shared workflows and acti
 
 ## Runtime policy
 
-[Runtime versions](runtime-versions.json) are the source of truth for Node, pnpm, Trivy, and Cosign. There are no caller version overrides. Java 25 matches the API and contract-generation toolchain. Action dependencies use immutable commit pins.
+[Runtime versions](runtime-versions.json) supply tooling defaults for Node, pnpm, Trivy, and Cosign. Application builds use the pnpm version in package.json and the exact Node version declared by the web Dockerfile. Change these in dedicated application PRs and regenerate the lockfile when pnpm changes. Java 25 matches the API and contract-generation toolchain. Action dependencies use immutable commit pins.
 
 The Node action installs dependencies with a frozen lockfile and configures the organization package registry. Build/release jobs allow lifecycle scripts; tooling-only commitlint jobs pass `ignore-scripts: 'true'`.
 
@@ -81,11 +81,11 @@ Verification checks the exact signer identity, `https://token.actions.githubuser
 
 ## Compatibility and updates
 
-Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API and web. It also reconciles `packageManager`, pnpm lock metadata and the web Docker Node default. Lockfile regeneration disables lifecycle scripts and pnpm hooks. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
+Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API and web. The rollout changes workflow references only. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
 
 The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all three consumer repositories and have Workflows write permission to update `.github/workflows`.
 
-Dependabot continues maintaining third-party dependencies; shared-library references are excluded because updating them alone can break the runtime/lockfile contract. `CI policy` runs on every consumer PR and main push and rejects mixed/floating library references or mismatched runtime metadata. The weekly `Audit consumer alignment` job also checks all three default branches against validated library main. An audit failure during pending rollout PRs means the rollout still needs review and merge; it does not silently rewrite branches.
+Dependabot groups references to the shared workflow library in API, contracts, and web. `CI policy` runs on every consumer PR and main push and rejects mixed/floating library references or mismatched runtime metadata. The weekly `Audit consumer alignment` job also checks all three default branches against validated library main. An audit failure during pending rollout PRs means the rollout still needs review and merge; it does not silently rewrite branches.
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 
