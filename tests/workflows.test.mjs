@@ -172,3 +172,31 @@ test('rollout automation accepts only successful same-repository main push valid
   assert.equal(token.with.repositories, '${{ matrix.consumer }}');
   assert.equal(token.with['permission-workflows'], 'write');
 });
+
+test('Gradle scans use only the OIDC token and skip untrusted pull requests', () => {
+  const config = workflow('gradle-ci');
+  assert.equal(config.on.workflow_call?.secrets, undefined);
+  const job = config.jobs.ci;
+  assert.deepEqual(job.permissions, { contents: 'read', packages: 'read', 'id-token': 'write' });
+  assert.doesNotMatch(JSON.stringify(job), /secrets\.SONAR_TOKEN/);
+  const scan = job.steps.find(step => step.name === 'Analyze with Sonar');
+  const auth = job.steps.find(step => step.id === 'sonar-auth');
+  assert.match(auth.uses, /^SonarSource\/sonarqube-auth-action@[a-f0-9]{40}$/);
+  assert.equal(auth.with['export-env'], 'false');
+  assert.equal(scan.env.SONAR_TOKEN, '${{ steps.sonar-auth.outputs.sonar-token }}');
+  assert.equal(job.steps.indexOf(auth) + 1, job.steps.indexOf(scan));
+  assert.equal(auth.if, "env.RUN_SONAR == 'true'");
+  assert.equal(scan.if, auth.if);
+  assert.equal(job.steps.find(step => step.run === './gradlew build').if, undefined);
+
+  const eligible = new Function('github', 'return (' + job.env.RUN_SONAR.slice(3, -2) + ');');
+  for (const event_name of ['push', 'workflow_dispatch']) assert.equal(eligible({ event_name }), true);
+  assert.equal(eligible({ event_name: 'pull_request_target' }), false);
+  const pr = (full_name, login) => eligible({
+    event_name: 'pull_request', repository: 'org/api',
+    event: { pull_request: { head: { repo: { full_name } }, user: { login } } },
+  });
+  assert.equal(pr('org/api', 'developer'), true);
+  assert.equal(pr('fork/api', 'developer'), false);
+  assert.equal(pr('org/api', 'dependabot[bot]'), false);
+});
