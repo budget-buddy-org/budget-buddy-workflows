@@ -8,6 +8,10 @@ After the rollout PRs merge, dispatch the alignment audit. For a breaking interf
 
 ## Interface changes
 
+### Gradle CI authentication
+
+API and MCP server callers must replace the stored Sonar secret mapping with job-level OIDC permission when advancing their shared pins. Verify both the OIDC and Gradle analysis steps on each PR and main push, then confirm the matching revision and coverage in SonarQube Cloud. Earlier pins still require the stored credential.
+
 ### Retired contracts validation workflow
 
 Contracts callers must provide their own validation job before advancing past [library PR #27](https://github.com/budget-buddy-org/budget-buddy-workflows/pull/27). [Contracts PR #169](https://github.com/budget-buddy-org/budget-buddy-contracts/pull/169) migrated the only caller and ran its PR checks. Existing callers can use the earlier pinned library while migrating.

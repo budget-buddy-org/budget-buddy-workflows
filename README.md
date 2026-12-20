@@ -9,7 +9,7 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | `setup-node` action | API tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
 | `setup-java`, `setup-gradle` actions | API, contracts | JDK 25 and Gradle setup/cache policy |
 | `commitlint.yml` | API, contracts, web | Identical PR-title and commit checks, push/manual/bot event behavior |
-| `gradle-ci.yml` | API | Build/unit/integration tests, Sonar analysis, JAR artifact |
+| `gradle-ci.yml` | API, MCP server | Build/unit/integration tests, Sonar analysis, JAR artifact |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
 | `release.yml` | API, contracts, web | Repository-scoped App authentication and serialized semantic-release |
 | `gradle-dependency-submission.yml` | API | Dependency graph submission with package-read access |
@@ -173,3 +173,15 @@ form. The legacy commitlint workflow remains available during migration.
 Managed Gradle releases do not install consumer Node dependencies. Consumer
 policy and automatic rollout support Gradle projects without package.json or a
 pnpm lockfile.
+
+## Gradle SonarQube Cloud analysis
+
+Grant the calling Gradle CI job `contents: read`, `packages: read` and
+`id-token: write`. Bind the repository to its SonarQube Cloud project, enable
+secretless analysis for GitHub Actions in the organization and turn off automatic
+analysis for that project. Keep the project key and organization in Gradle.
+The scanner receives a short-lived token only during the analysis step.
+
+Pushes, manual runs and same-repository pull requests run the scanner.
+Fork and Dependabot pull requests still build and test without a scan.
+Authentication failure on an eligible run fails CI.
