@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { consumers, checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
@@ -11,6 +12,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'ci-policy-'));
   mkdirSync(join(root, '.github/workflows'), { recursive: true });
   writeFileSync(join(root, '.github/workflows/ci.yml'), `jobs:\n  ci:\n    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/web-ci.yml@${sha}\n`);
+  writeFileSync(join(root, '.node-version'), versions.node + '\n');
   writeFileSync(join(root, 'package.json'), JSON.stringify({ packageManager: 'pnpm@12.21.0', scripts: { test: 'do-not-change' } }, null, 2));
   writeFileSync(join(root, 'pnpm-lock.yaml'), '    packageManagerDependencies:\n      pnpm:\n        specifier: 12.21.0\n        version: 12.21.0\n');
   writeFileSync(join(root, 'Dockerfile'), 'ARG NODE_VERSION=26.13.1\nFROM node:${NODE_VERSION}-alpine\n');
@@ -19,35 +21,39 @@ function fixture() {
 test('consistency rejects mixed refs, floating refs and mismatched runtime metadata', () => {
   const root = fixture();
   try {
-    assert.equal(checkConsumer(root, sha, versions).references, 1);
+    assert.equal(checkConsumer(root, sha).references, 1);
     for (const ref of [next, 'main']) {
       writeFileSync(join(root, '.github/workflows/other.yml'), `uses: budget-buddy-org/budget-buddy-workflows/.github/actions/setup-node@${ref}\n`);
-      assert.throws(() => checkConsumer(root, sha, versions), /same library/);
+      assert.throws(() => checkConsumer(root, sha), /same library/);
     }
     rmSync(join(root, '.github/workflows/other.yml'));
-    assert.throws(() => checkConsumer(root, sha, { ...versions, pnpm: '12.22.0' }), /packageManager/);
-    assert.throws(() => checkConsumer(root, sha, { ...versions, node: '27.0.0' }), /Docker/);
+    const app = checkConsumer(root, sha);
+    assert.equal(app.node, versions.node);
+    assert.equal(app.pnpm, versions.pnpm);
+    writeFileSync(join(root, 'Dockerfile'), 'ARG NODE_VERSION=latest\n');
+    assert.throws(() => checkConsumer(root, sha), /Docker/);
+    rmSync(join(root, 'Dockerfile'));
     writeFileSync(join(root, 'pnpm-lock.yaml'), '');
-    assert.throws(() => checkConsumer(root, sha, versions), /lockfile/);
+    assert.throws(() => checkConsumer(root, sha), /lockfile/);
   } finally { rmSync(root, { recursive: true }); }
 });
 test('consumer policy rejects references to the retired repository name', () => {
   const root = fixture();
   try {
     writeFileSync(join(root, '.github/workflows/ci.yml'), `uses: budget-buddy-org/ci-workflows/.github/workflows/web-ci.yml@${sha}\n`);
-    assert.throws(() => checkConsumer(root, sha, versions), /Every shared action\/workflow/);
+    assert.throws(() => checkConsumer(root, sha), /Every shared action\/workflow/);
   } finally { rmSync(root, { recursive: true }); }
 });
-test('coordinated edits preserve app scripts and require lock refresh only on pnpm changes', () => {
+test('shared revision updates preserve app runtime declarations and locks', () => {
   const root = fixture();
   try {
-    assert.equal(updateConsumer(root, next, versions), false);
-    assert.equal(checkConsumer(root, next, versions).revision, next);
-    assert.equal(updateConsumer(root, next, { node: '27.0.0', pnpm: '12.22.0' }), true);
-    assert.equal(JSON.parse(readFileSync(join(root, 'package.json'))).scripts.test, 'do-not-change');
-    assert.match(readFileSync(join(root, 'Dockerfile'), 'utf8'), /NODE_VERSION=27.0.0/);
-    assert.throws(() => updateConsumer(root, 'main', versions));
-  } finally { rmSync(root, { recursive: true }); }
+    const files = ['.node-version', 'package.json', 'pnpm-lock.yaml', 'Dockerfile'];
+    const before = files.map(file => readFileSync(join(root, file), 'utf8'));
+    updateConsumer(root, next);
+    assert.equal(checkConsumer(root, next).revision, next);
+    assert.deepEqual(files.map(file => readFileSync(join(root, file), 'utf8')), before);
+    assert.throws(() => updateConsumer(root, 'main'), /Invalid/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 test('rollouts require successful push validation of current main, never PR or stale runs', () => {
   const good = { head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' };
@@ -60,15 +66,19 @@ test('rollouts require successful push validation of current main, never PR or s
 test('Gradle consumers can remove Node tooling without breaking coordinated updates', () => {
   const root = fixture();
   try {
+    rmSync(join(root, '.node-version'));
     rmSync(join(root, 'package.json'));
     rmSync(join(root, 'pnpm-lock.yaml'));
     rmSync(join(root, 'Dockerfile'));
-    assert.throws(() => checkConsumer(root, sha, versions), /Only Gradle/);
+    assert.throws(() => checkConsumer(root, sha), /Only Gradle/);
     writeFileSync(join(root, 'build.gradle.kts'), '');
-    assert.equal(updateConsumer(root, next, versions), false);
-    assert.equal(checkConsumer(root, next, versions).revision, next);
+    writeFileSync(join(root, '.java-version'), 'latest');
+    assert.throws(() => checkConsumer(root, sha), /JDK major/);
+    writeFileSync(join(root, '.java-version'), '25\n');
+    updateConsumer(root, next);
+    assert.deepEqual(checkConsumer(root, next), { revision: next, references: 1, java: '25' });
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'stale');
-    assert.throws(() => checkConsumer(root, next, versions), /obsolete lockfile/);
+    assert.throws(() => checkConsumer(root, next), /obsolete lockfile/);
   } finally { rmSync(root, { recursive: true }); }
 });
 
@@ -89,4 +99,45 @@ test('audit checks out and checks every rollout consumer', () => {
     const checkout = audit.split('repository: budget-buddy-org/' + consumer + '\n')[1];
     assert.ok(paths.includes(checkout.match(/path: (\S+)/)[1]));
   }
+});
+
+test('runtime resolution keeps application and shared tools independent', t => {
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const shared = JSON.parse(readFileSync('runtime-versions.json', 'utf8'));
+  function resolveTools(dir) {
+    const output = join(root, 'outputs');
+    writeFileSync(output, '');
+    execFileSync(process.execPath, ['scripts/tool-versions.mjs'], {
+      env: { ...process.env, PROJECT_DIRECTORY: dir, GITHUB_OUTPUT: output },
+    });
+    return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
+  }
+  assert.deepEqual(resolveTools(root), { ...shared, ...versions });
+  for (const dir of ['', 'release', 'tests/fixtures/node']) {
+    assert.deepEqual(resolveTools(dir), shared);
+  }
+  // Contracts uses both toolchains and has no Dockerfile.
+  rmSync(join(root, 'Dockerfile'));
+  writeFileSync(join(root, 'build.gradle.kts'), '');
+  writeFileSync(join(root, '.java-version'), '25');
+  writeFileSync(join(root, '.node-version'), '24.18.0');
+  writeFileSync(join(root, 'package.json'), '{"packageManager":"pnpm@12.21.0+sha512.abc"}');
+  const app = checkConsumer(root, sha);
+  assert.deepEqual(app, { revision: sha, references: 1, java: '25', node: '24.18.0', pnpm: versions.pnpm });
+  assert.deepEqual(resolveTools(root), { ...shared, node: app.node, pnpm: app.pnpm });
+});
+
+test('project versions must be exact and match the local lock and Docker defaults', t => {
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, '.node-version'), '26');
+  assert.throws(() => checkConsumer(root, sha), /exact Node/);
+  writeFileSync(join(root, '.node-version'), '26.15.1');
+  assert.throws(() => checkConsumer(root, sha), /Docker/);
+  writeFileSync(join(root, '.node-version'), versions.node);
+  writeFileSync(join(root, 'package.json'), '{"packageManager":"pnpm@latest"}');
+  assert.throws(() => checkConsumer(root, sha), /exact pnpm/);
+  writeFileSync(join(root, 'package.json'), '{"packageManager":"pnpm@12.22.0"}');
+  assert.throws(() => checkConsumer(root, sha), /lockfile/);
 });

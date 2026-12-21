@@ -1,5 +1,9 @@
 name: Shared tool versions
-description: Read the centrally maintained runtime and image-tool versions
+description: Resolve application runtimes and shared tooling
+inputs:
+  working-directory:
+    description: Optional directory with application runtime pins
+    default: ''
 outputs:
   node:
     description: Node version
@@ -19,13 +23,6 @@ runs:
     - id: versions
       shell: bash
       env:
-        VERSIONS_FILE: ${{ github.action_path }}/../../../runtime-versions.json
-      run: |
-        node --input-type=commonjs - <<'JS'
-        const fs = require('node:fs');
-        const versions = JSON.parse(fs.readFileSync(process.env.VERSIONS_FILE));
-        for (const [name, value] of Object.entries(versions)) {
-          if (!/^\d+\.\d+\.\d+$/.test(value)) throw new Error('Invalid ' + name + ' version');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
-        }
-        JS
+        PROJECT_DIRECTORY: ${{ inputs.working-directory }}
+        VERSION_SCRIPT: ${{ github.action_path }}/../../../scripts/tool-versions.mjs
+      run: node "$VERSION_SCRIPT"

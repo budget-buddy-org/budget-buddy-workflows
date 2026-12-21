@@ -1,5 +1,5 @@
 name: Set up Budget Buddy Gradle
-description: Shared Java toolchain and Gradle cache policy
+description: Project Java toolchain and Gradle cache policy
 runs:
   using: composite
   steps:

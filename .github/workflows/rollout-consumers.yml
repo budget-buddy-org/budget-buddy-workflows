@@ -10,7 +10,6 @@ on:
 permissions:
   contents: read
   actions: read
-  packages: read
 concurrency:
   group: consumer-rollout
   cancel-in-progress: false
@@ -43,23 +42,6 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.revision }}
           persist-credentials: false
-      - id: versions
-        run: |
-          node --input-type=commonjs - <<'JS'
-          const fs = require('node:fs');
-          for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync('runtime-versions.json')))) {
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${value}\n`);
-          }
-          JS
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ steps.versions.outputs.node }}
-          registry-url: https://npm.pkg.github.com
-          scope: '@budget-buddy-org'
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ steps.versions.outputs.pnpm }}
-          package_json_file: tests/fixtures/node/package.json
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         with:
@@ -79,7 +61,6 @@ jobs:
       - name: Propose one consistent consumer update
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          NODE_AUTH_TOKEN: ${{ github.token }}
           LIBRARY_REVISION: ${{ needs.select.outputs.revision }}
           CONSUMER: ${{ matrix.consumer }}
         run: node scripts/rollout-consumers.mjs update

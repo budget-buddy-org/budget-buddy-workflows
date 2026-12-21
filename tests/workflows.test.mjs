@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -47,6 +48,7 @@ test('application profile uses shared tooling while preserving legacy setup and 
   assert.equal(run.env.RELEASE_PROFILE, '${{ inputs.profile }}');
   assert.equal(run.env.DRY_RUN, '${{ inputs.dry-run }}');
   assert.equal(run.env.PREVIEW_BRANCH, '${{ github.ref_name }}');
+  assert.equal(run.env.PROJECT_PATH, '${{ steps.project.outputs.path }}');
 });
 
 test('PR validation stays read-only and runtime updates are trusted-event-only', () => {
@@ -168,6 +170,8 @@ test('rollout automation accepts only successful same-repository main push valid
   }
   assert.deepEqual(rollout.on.workflow_run.branches, ['main']);
   assert.equal(rollout.permissions.contents, 'read');
+  assert.equal(rollout.permissions.packages, undefined);
+  assert.doesNotMatch(JSON.stringify(rollout.jobs.update), /NODE_AUTH_TOKEN|pnpm\/action-setup|actions\/setup-node/);
   const token = rollout.jobs.update.steps.find(step => step.id === 'app');
   assert.equal(token.with.repositories, '${{ matrix.consumer }}');
   assert.equal(token.with['permission-workflows'], 'write');
@@ -199,4 +203,27 @@ test('Gradle scans use only the OIDC token and skip untrusted pull requests', ()
   assert.equal(pr('org/api', 'developer'), true);
   assert.equal(pr('fork/api', 'developer'), false);
   assert.equal(pr('org/api', 'dependabot[bot]'), false);
+});
+
+test('setup, web image checks and publication resolve runtimes from the checkout', () => {
+  const action = name => load(readFileSync(`.github/actions/${name}/action.yml`, 'utf8')).runs.steps;
+  const versions = steps => steps.find(step => step.uses === '$/.github/actions/tool-versions');
+  assert.equal(action('setup-java')[0].with['java-version-file'], '.java-version');
+  assert.equal(versions(action('setup-node')).with['working-directory'], '${{ steps.directory.outputs.path }}');
+  assert.equal(versions(workflow('web-image-check').jobs.image.steps).with['working-directory'], '.');
+  assert.equal(versions(action('image-metadata')).with['working-directory'], '.');
+  for (const name of ['scan-image', 'sign-image']) assert.equal(versions(action(name)).with, undefined);
+});
+
+test('contracts release keeps the tooling Node but restores the project path for child processes', () => {
+  const { runs } = load(readFileSync('.github/actions/release/action.yml', 'utf8'));
+  const step = runs.steps.find(step => step.name === 'Run managed release');
+  const env = { ...process.env, RELEASE_RUNNER: '-', PROJECT_PATH: '/project/bin' };
+  const input = 'console.log(process.env.PATH)';
+  for (const profile of ['contracts', 'application']) {
+    const path = execFileSync('bash', ['-ec', step.run], {
+      env: { ...env, RELEASE_PROFILE: profile }, input, encoding: 'utf8',
+    }).trim();
+    assert.equal(path, profile === 'contracts' ? env.PROJECT_PATH : env.PATH);
+  }
 });

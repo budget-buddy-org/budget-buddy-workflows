@@ -10,6 +10,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Save project tools for Swift generation
+      if: inputs.profile == 'contracts'
+      id: project
+      shell: bash
+      run: echo "path=$PATH" >> "$GITHUB_OUTPUT"
     - uses: $/.github/actions/setup-node
       with:
         working-directory: ${{ github.action_path }}/../../../release
@@ -18,8 +23,15 @@ runs:
     - name: Run managed release
       shell: bash
       env:
+        PROJECT_PATH: ${{ steps.project.outputs.path }}
         RELEASE_RUNNER: ${{ github.action_path }}/../../../release/run.mjs
         RELEASE_PROFILE: ${{ inputs.profile }}
         DRY_RUN: ${{ inputs.dry-run }}
         PREVIEW_BRANCH: ${{ github.ref_name }}
-      run: node "$RELEASE_RUNNER"
+      run: |
+        # Run semantic-release on the tooling Node. Child commands use the project environment.
+        tooling_node=$(command -v node)
+        if [[ "$RELEASE_PROFILE" == contracts ]]; then
+          export PATH="${PROJECT_PATH:?Missing contracts toolchain}"
+        fi
+        "$tooling_node" "$RELEASE_RUNNER"

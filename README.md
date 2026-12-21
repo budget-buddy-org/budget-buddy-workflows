@@ -6,8 +6,8 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 
 | Component | Consumers | Responsibility |
 | --- | --- | --- |
-| `setup-node` action | API tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
-| `setup-java`, `setup-gradle` actions | API, contracts | JDK 25 and Gradle setup/cache policy |
+| `setup-node` action | Library tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
+| `setup-java`, `setup-gradle` actions | API, MCP, contracts | Project JDK and Gradle setup/cache policy |
 | `commitlint.yml` | API, contracts, web | Identical PR-title and commit checks, push/manual/bot event behavior |
 | `gradle-ci.yml` | API, MCP server | Build/unit/integration tests, Sonar analysis, JAR artifact |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
@@ -19,7 +19,13 @@ All consumers use the same full library commit SHA for shared workflows and acti
 
 ## Runtime policy
 
-[Runtime versions](runtime-versions.json) are the source of truth for Node, pnpm, Trivy, and Cosign. There are no caller version overrides. Java 25 matches the API and contract-generation toolchain. Action dependencies use immutable commit pins.
+Each application owns its build runtimes. Update them in the application repository.
+
+- API, MCP and contracts use the JDK major in `.java-version` for both Gradle toolchains and CI. The Gradle Wrapper selects Gradle.
+- Web and contracts pin Node in `.node-version` and pnpm in `package.json` (`packageManager`). Use exact versions and regenerate the lockfile when pnpm changes.
+- Web keeps its Dockerfile's `ARG NODE_VERSION` default equal to `.node-version`. CI, native candidate builds and publication read the same project pins.
+
+[Shared tool versions](runtime-versions.json) select Node and pnpm for release tooling and fixtures, plus Trivy and Cosign for all images. The scheduled updater only changes this file.
 
 The Node action installs dependencies with a frozen lockfile and configures the organization package registry. Build/release jobs allow lifecycle scripts; tooling-only commitlint jobs pass `ignore-scripts: 'true'`.
 
@@ -48,7 +54,7 @@ Release callers pass the two App secrets explicitly and depend on successful val
 
 ## Image publication
 
-Both builders resolve the requested ref to one immutable commit before building native amd64 and arm64 images. API uses buildpacks followed by a Buildx OCI export (Docker manifest lists cannot retain index annotations); web uses its Dockerfile and receives Node/pnpm build arguments from the shared policy. Web retains SBOM, provenance, BuildKit secrets, and separate platform caches.
+Both builders resolve the requested ref to one immutable commit before building native amd64 and arm64 images. API uses buildpacks followed by a Buildx OCI export (Docker manifest lists cannot retain index annotations); web uses its Dockerfile and receives Node/pnpm build arguments from its own checkout. Web retains SBOM, provenance, BuildKit secrets, and separate platform caches.
 
 ```mermaid
 flowchart LR
@@ -81,11 +87,11 @@ Verification checks the exact signer identity, `https://token.actions.githubuser
 
 ## Compatibility and updates
 
-Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API, web and MCP. It also reconciles `packageManager`, pnpm lock metadata and the web Docker Node default. Lockfile regeneration disables lifecycle scripts and pnpm hooks. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
+Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API, web and MCP. It updates only workflow and action references. It never installs application dependencies or edits runtime declarations or lockfiles. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
 
 The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all four consumer repositories and have Workflows write permission to update `.github/workflows`.
 
-Dependabot continues maintaining third-party dependencies; shared-library references are excluded because updating them alone can break the runtime/lockfile contract. `CI policy` runs on every consumer PR and main push and rejects mixed/floating library references or mismatched runtime metadata. The weekly `Audit consumer alignment` job also checks all four default branches against validated library main. An audit failure during pending rollout PRs means the rollout still needs review and merge; it does not silently rewrite branches.
+Dependabot groups shared-library references in each consumer. The coordinator remains active during migration. `CI policy` runs on every consumer PR and main push and rejects mixed/floating library references or inconsistent project runtime pins. The weekly `Audit consumer alignment` job also checks all four default branches against validated library main. An audit failure during pending rollout PRs means the rollout still needs review and merge; it does not silently rewrite branches.
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 
