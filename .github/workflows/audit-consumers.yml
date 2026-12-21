@@ -40,13 +40,19 @@ jobs:
           ref: main
           path: consumers/contracts
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: budget-buddy-org/budget-buddy-mcp-server
+          ref: main
+          path: consumers/mcp-server
+          persist-credentials: false
       - name: Require all default branches to match the validated library
         env:
           LIBRARY_REVISION: ${{ steps.target.outputs.revision }}
         run: |
           echo "Validated library commit: \`$LIBRARY_REVISION\`" >> "$GITHUB_STEP_SUMMARY"
           status=0
-          for consumer in consumers/api consumers/web consumers/contracts; do
+          for consumer in consumers/api consumers/web consumers/contracts consumers/mcp-server; do
             if node scripts/consumer-policy.mjs check "$consumer"; then
               result=aligned
             else

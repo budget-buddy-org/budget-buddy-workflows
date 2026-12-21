@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
+import { consumers, checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
 import { selectValidatedRevision } from '../scripts/rollout-consumers.mjs';
 const sha = 'a'.repeat(40), next = 'b'.repeat(40);
 const versions = { node: '26.13.1', pnpm: '12.21.0' };
@@ -79,5 +79,14 @@ test('verification records keep literal library pins in dated historical section
   for (const line of document.split('\n')) {
     if (/^#{1,2} /.test(line)) historical = /^## Historical verification — \d{4}-\d{2}-\d{2}$/.test(line);
     if (!historical) assert.doesNotMatch(line, /\b[0-9a-f]{40}\b/i, 'Put immutable pins in dated Historical sections');
+  }
+});
+
+test('audit checks out and checks every rollout consumer', () => {
+  const audit = readFileSync(new URL('../.github/workflows/audit-consumers.yml', import.meta.url), 'utf8');
+  const paths = audit.match(/for consumer in (.+); do/)[1].split(' ');
+  for (const consumer of consumers) {
+    const checkout = audit.split('repository: budget-buddy-org/' + consumer + '\n')[1];
+    assert.ok(paths.includes(checkout.match(/path: (\S+)/)[1]));
   }
 });

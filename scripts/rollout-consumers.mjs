@@ -47,7 +47,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const previous = git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`).split(/\s/)[0];
     git('push', `--force-with-lease=refs/heads/${branch}:${previous}`, 'origin', branch);
     const body = resolve('rollout-pr.md');
-    writeFileSync(body, `Adopt validated shared CI commit ${revision} in all workflow/action references, with Node ${versions.node} and pnpm ${versions.pnpm}. Refresh package-manager lock metadata when needed.\n\nThis is one coordinated rollout across contracts, API and web. Required consumer CI/policy checks and automatic image checks must pass before merge.\n\nLibrary: https://github.com/${library}/commit/${revision}\n`);
+    writeFileSync(body, `Adopt validated shared CI commit ${revision} in all workflow/action references, with Node ${versions.node} and pnpm ${versions.pnpm}. Refresh package-manager lock metadata when needed.\n\nThis is one coordinated rollout across contracts, API, web and MCP. Required consumer CI/policy checks and automatic image checks must pass before merge.\n\nLibrary: https://github.com/${library}/commit/${revision}\n`);
     gh('pr', 'create', '--repo', fullName, '--base', 'main', '--head', branch, '--title', 'ci: align shared workflows and runtime metadata', '--body-file', body);
   } else throw new Error('Unknown rollout operation');
 }
