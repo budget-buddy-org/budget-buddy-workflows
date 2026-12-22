@@ -37,6 +37,25 @@ test('consistency rejects mixed refs, floating refs and mismatched runtime metad
     assert.throws(() => checkConsumer(root, sha), /lockfile/);
   } finally { rmSync(root, { recursive: true }); }
 });
+test('comments cannot satisfy the policy or cause an update to rewrite examples', t => {
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, '.github/workflows/ci.yml');
+  const ref = 'budget-buddy-org/budget-buddy-workflows/.github/actions/setup-node@';
+  const example = `  # - uses: ${ref}${sha}\r\n`;
+  writeFileSync(file, example);
+  assert.throws(() => checkConsumer(root, sha), /no shared references/);
+
+  const note = ` # previously ${ref}v2.0.0`;
+  const step = revision => `  - uses: "${ref}${revision}"${note}\r\n`;
+  writeFileSync(file, example + step(sha));
+  assert.equal(checkConsumer(root, sha).references, 1);
+  updateConsumer(root, next, 'v3.0.1');
+  assert.equal(readFileSync(file, 'utf8'), example + step(next));
+  assert.equal(checkConsumer(root, next).references, 1);
+  assert.throws(() => checkConsumer(root, sha), /same library revision/);
+});
+
 test('consumer policy rejects references to the retired repository name', () => {
   const root = fixture();
   try {

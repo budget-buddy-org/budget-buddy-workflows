@@ -6,14 +6,15 @@ import { nodeVersions } from './tool-versions.mjs';
 export const library = 'budget-buddy-org/budget-buddy-workflows';
 export const consumers = ['budget-buddy-contracts', 'budget-buddy-api', 'budget-buddy-web-app', 'budget-buddy-mcp-server'];
 export const stableTag = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
-const reference = /budget-buddy-org\/budget-buddy-workflows\/[^\s@"']+@([^\s"'#]+)/g;
-const pin = new RegExp(`(${reference.source})(["']?)([ \\t]*#.*)?`, 'g');
+// Skip commented-out steps and keep each pin's trailing note with the pin.
+const pin = /^[ \t]*#.*|(budget-buddy-org\/budget-buddy-workflows\/[^\s@"']+@)([^\s"'#]+)(["']?)([ \t]*#.*)?/gm;
 export function workflowFiles(root) {
   return readdirSync(join(root, '.github/workflows')).filter(n => /\.ya?ml$/.test(n)).map(n => join(root, '.github/workflows', n));
 }
 export function checkConsumer(root, revision) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Expected an immutable library revision');
-  const refs = workflowFiles(root).flatMap(p => [...readFileSync(p, 'utf8').matchAll(reference)].map(m => m[1]));
+  const refs = workflowFiles(root).flatMap(file =>
+    [...readFileSync(file, 'utf8').matchAll(pin)].map(match => match[2]).filter(Boolean));
   if (!refs.length || refs.some(ref => ref !== revision)) {
     const observed = [...new Set(refs)].sort().join(', ') || 'no shared references';
     throw new Error(`Every shared action/workflow must use the same library revision: expected ${revision}, found ${observed}`);
@@ -45,10 +46,10 @@ export function updateConsumer(root, revision, tag) {
   if (!stableTag.test(tag)) throw new Error('Expected a stable library tag');
   for (const file of workflowFiles(root)) {
     const text = readFileSync(file, 'utf8');
-    const updated = text.replace(pin, (match, ref, old, quote, comment) => {
-      if (old === revision) return match;
+    const updated = text.replace(pin, (match, prefix, old, quote, comment) => {
+      if (!old || old === revision) return match;
       const suffix = comment && !/^\s*#\s*v\d+\.\d+\.\d+\s*$/.test(comment) ? comment : ` # ${tag}`;
-      return ref.slice(0, -old.length) + revision + quote + suffix;
+      return prefix + revision + quote + suffix;
     });
     if (text !== updated) writeFileSync(file, updated);
   }
