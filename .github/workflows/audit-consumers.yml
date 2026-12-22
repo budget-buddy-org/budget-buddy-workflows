@@ -46,11 +46,12 @@ jobs:
           ref: main
           path: consumers/mcp-server
           persist-credentials: false
-      - name: Require all default branches to match the validated library
+      - name: Check default branches against the latest immutable release
         env:
+          LIBRARY_TAG: ${{ steps.target.outputs.tag }}
           LIBRARY_REVISION: ${{ steps.target.outputs.revision }}
         run: |
-          echo "Validated library commit: \`$LIBRARY_REVISION\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Validated library release: $LIBRARY_TAG (\`$LIBRARY_REVISION\`)" >> "$GITHUB_STEP_SUMMARY"
           status=0
           for consumer in consumers/api consumers/web consumers/contracts consumers/mcp-server; do
             if node scripts/consumer-policy.mjs check "$consumer"; then

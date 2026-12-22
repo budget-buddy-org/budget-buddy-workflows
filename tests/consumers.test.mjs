@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { consumers, checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
-import { selectValidatedRevision } from '../scripts/rollout-consumers.mjs';
+import { latestRelease, validatedRevision } from '../scripts/rollout-consumers.mjs';
 const sha = 'a'.repeat(40), next = 'b'.repeat(40);
 const versions = { node: '26.13.1', pnpm: '12.21.0' };
 function fixture() {
@@ -49,18 +49,67 @@ test('shared revision updates preserve app runtime declarations and locks', () =
   try {
     const files = ['.node-version', 'package.json', 'pnpm-lock.yaml', 'Dockerfile'];
     const before = files.map(file => readFileSync(join(root, file), 'utf8'));
-    updateConsumer(root, next);
+    updateConsumer(root, next, 'v3.0.0');
     assert.equal(checkConsumer(root, next).revision, next);
     assert.deepEqual(files.map(file => readFileSync(join(root, file), 'utf8')), before);
     assert.throws(() => updateConsumer(root, 'main'), /Invalid/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
-test('rollouts require successful push validation of current main, never PR or stale runs', () => {
+test('only the exact release commit passing main push validation is eligible', () => {
   const good = { head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' };
-  assert.equal(selectValidatedRevision(sha, [good]), sha);
-  for (const change of [{ head_sha: next }, { head_branch: 'feature' }, { event: 'pull_request' }, { conclusion: 'failure' }]) {
-    assert.throws(() => selectValidatedRevision(sha, [{ ...good, ...change }]));
+  const runs = (...workflow_runs) => () => ({ workflow_runs });
+  assert.equal(validatedRevision(sha, runs(good)), sha);
+  assert.throws(() => validatedRevision('main', runs(good)), /Invalid/);
+  assert.throws(() => validatedRevision(sha, runs()), /validation/);
+  for (const change of [{ head_sha: next }, { head_branch: 'feature' }, { event: 'pull_request' }, { conclusion: 'failure' }, { conclusion: null }]) {
+    assert.throws(() => validatedRevision(sha, runs({ ...good, ...change }, good)), /validation/);
   }
+});
+
+const release = { tag_name: 'v3.0.0', immutable: true, draft: false, prerelease: false, target_commitish: 'main' };
+test('rollout and audit resolve the release tag even when main advances', () => {
+  const get = path => {
+    if (path === 'releases/latest') return release;
+    if (path === 'commits/refs/tags/v3.0.0') return { sha };
+    assert.equal(path, `actions/workflows/validate.yml/runs?branch=main&event=push&head_sha=${sha}&per_page=1`);
+    return { workflow_runs: [{ head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' }] };
+  };
+  assert.deepEqual(latestRelease(get), { tag: 'v3.0.0', sha });
+});
+
+test('never fall back to main when the latest release is missing, mutable, or not stable', () => {
+  assert.throws(() => latestRelease(() => { throw new Error('404'); }), /404/);
+  for (const change of [
+    { draft: true }, { prerelease: true }, { immutable: false }, { immutable: undefined },
+    ...['main', 'v3', 'v3.1', 'v03.0.0', 'v3.1.0-beta.1', 'v3.0.0\nrevision=bad'].map(tag_name => ({ tag_name })),
+  ]) {
+    assert.throws(() => latestRelease(() => ({ ...release, ...change })), /immutable/);
+  }
+});
+
+test('pin updates label new versions and preserve quotes, notes and already aligned pins', t => {
+  const root = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, '.github/workflows/ci.yml');
+  const ref = 'budget-buddy-org/budget-buddy-workflows/.github/workflows/web-ci.yml@';
+  writeFileSync(file, [
+    `uses: ${ref}${sha}`,
+    `uses: "${ref}${sha}" # v2.0.0`,
+    `uses: ${ref}${sha} # keep this note`,
+    `uses: ${ref}${next}`,
+  ].join('\n'));
+  assert.throws(() => updateConsumer(root, next, 'latest'), /stable/);
+  updateConsumer(root, next, 'v3.0.0');
+  const expected = [
+    `uses: ${ref}${next} # v3.0.0`,
+    `uses: "${ref}${next}" # v3.0.0`,
+    `uses: ${ref}${next} # keep this note`,
+    `uses: ${ref}${next}`,
+  ].join('\n');
+  assert.equal(readFileSync(file, 'utf8'), expected);
+  updateConsumer(root, next, 'v3.0.0');
+  assert.equal(readFileSync(file, 'utf8'), expected);
+  assert.equal(checkConsumer(root, next).references, 4);
 });
 
 test('Gradle consumers can remove Node tooling without breaking coordinated updates', () => {
@@ -75,7 +124,7 @@ test('Gradle consumers can remove Node tooling without breaking coordinated upda
     writeFileSync(join(root, '.java-version'), 'latest');
     assert.throws(() => checkConsumer(root, sha), /JDK major/);
     writeFileSync(join(root, '.java-version'), '25\n');
-    updateConsumer(root, next);
+    updateConsumer(root, next, 'v3.0.0');
     assert.deepEqual(checkConsumer(root, next), { revision: next, references: 1, java: '25' });
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'stale');
     assert.throws(() => checkConsumer(root, next), /obsolete lockfile/);

@@ -8,12 +8,12 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | --- | --- | --- |
 | `setup-node` action | Library tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
 | `setup-java`, `setup-gradle` actions | API, MCP, contracts | Project JDK and Gradle setup/cache policy |
-| `commitlint.yml` | API, contracts, web | Identical PR-title and commit checks, push/manual/bot event behavior |
+| `pr-title.yml` | API, MCP, contracts, web | Validate the squash commit title |
 | `gradle-ci.yml` | API, MCP server | Build/unit/integration tests, Sonar analysis, JAR artifact |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
-| `release.yml` | API, contracts, web | Repository-scoped App authentication and serialized semantic-release |
-| `gradle-dependency-submission.yml` | API | Dependency graph submission with package-read access |
-| Container actions and `publish-image.yml` | API, web | Source-bound digest handoff, scans, signed manifest, tag promotion |
+| `release.yml` | API, MCP, contracts, web | Repository-scoped App authentication and serialized semantic-release |
+| `gradle-dependency-submission.yml` | API, MCP | Dependency graph submission with package-read access |
+| Container actions and `publish-image.yml` | API, MCP, web | Source-bound digest handoff, scans, signed manifest, tag promotion |
 
 All consumers use the same full library commit SHA for shared workflows and actions. Reusable workflows are called as jobs. Composite actions are used where a repository keeps its own steps, such as contracts publishing. Internally, `$/` resolves actions from this library at the running workflow's commit, independent of the caller checkout. This requires GitHub.com support for [same-repository action references](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 
@@ -33,10 +33,10 @@ The scheduled updater checks stable upstream releases and opens a PR using the r
 
 ## Caller example
 
-Replace `COMMIT_SHA` with the published library commit, and maintain the same pin across coordinated consumers:
+Use the full commit SHA of a [published library release](https://github.com/budget-buddy-org/budget-buddy-workflows/releases) in place of `COMMIT_SHA`. Keep the same pin in every shared workflow and action reference in that repository. The version comment is for readers.
 
 ```yaml
-name: Commitlint
+name: PR title
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -45,10 +45,10 @@ permissions:
   packages: read
 jobs:
   commitlint:
-    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/commitlint.yml@COMMIT_SHA
+    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/pr-title.yml@COMMIT_SHA # v3.0.0
 ```
 
-Commitlint rules and dependency lockfiles live in the consumer. All four consumers currently have equivalent rules and validate PR titles and commits. Dependabot messages are exempt. Manual runs perform setup without linting a missing commit range; new-branch pushes check history up to the pushed head. PR text is passed as data to the CLI.
+The shared PR title check uses the library's locked commitlint installation. Dependabot titles are exempt.
 
 Release callers pass the two App secrets explicitly and depend on successful validation. Normal publication runs only for a main push. An explicitly requested manual dry run checks the candidate ref and overrides the branch allowlist only for `--dry-run`. Repository release plugins and optional `release:verify` scripts define domain-specific preparation.
 
@@ -85,13 +85,43 @@ https://github.com/budget-buddy-org/budget-buddy-workflows/.github/workflows/pub
 
 Verification checks the exact signer identity, `https://token.actions.githubusercontent.com` issuer, and the caller repository. Deployment policies should bind the caller and intended release context as well as the shared signer. The deployment repository currently has no signing-identity allowlist to migrate.
 
+## Library releases
+
+Publish a stable GitHub release when consumers should adopt a change. The library version is independent of the applications' semantic-release versions. Keep the existing signed tag convention and enable [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+
+| Change | Version bump |
+| --- | --- |
+| Compatible fix or tool update | Patch |
+| Optional feature | Minor |
+| New required input, secret or file, changed permissions, removed behavior or incompatible policy | Major |
+
+Review the changes since the last release and prepare migration notes for breaking changes. From a clean checkout of this repository, fetch the tested commit and check the candidate before signing. Choose an unused version and confirm the printed SHA matches the reviewed main commit.
+
+```sh
+git fetch origin main --tags
+sha=$(node scripts/rollout-consumers.mjs candidate) && echo "$sha"
+```
+
+The preflight requires repository access to read release settings, enabled immutability and successful push validation of the exact main commit. After reviewing the SHA, publish the signed tag and release using GitHub CLI. Replace the example version and supply the reviewed notes.
+
+```sh
+tag=v3.0.0
+git tag -s "$tag" "${sha:?Run the candidate check first}" -m "Shared workflows $tag" &&
+  git push origin "refs/tags/$tag" &&
+  gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file release-notes.md
+```
+
+Confirm the release is immutable and resolves to the intended SHA with `gh release verify "$tag"` and `gh api "repos/{owner}/{repo}/commits/refs/tags/$tag" --jq .sha`. Publishing locks the tag. To correct a release, publish a new version. To roll back a consumer, restore its previous full SHA and any matching project settings.
+
 ## Compatibility and updates
 
-Consumers pin full SHAs. After successful validation of library `main`, `rollout-consumers.yml` selects that exact commit and opens one matching update PR in contracts, API, web and MCP. It updates only workflow and action references. It never installs application dependencies or edits runtime declarations or lockfiles. Existing rollout PRs are preserved until reviewed; a weekly run retries missed or partial rollouts. Merging remains subject to consumer checks and review.
+Publishing the latest stable release triggers `rollout-consumers.yml`. A push to `main` alone runs validation. Weekly and manual retries use the same release selection as the audit. The selector resolves the published tag to a commit and requires successful main push validation for that SHA. If the release or validation evidence is missing, selection stops.
+
+The coordinator opens one update PR per consumer, changing only workflow and action pins. It preserves open PRs, application runtime declarations and lockfiles. Merging remains subject to consumer checks and review.
 
 The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all four consumer repositories and have Workflows write permission to update `.github/workflows`.
 
-Dependabot groups shared-library references in each consumer. The coordinator remains active during migration. `CI policy` runs on every consumer PR and main push and rejects mixed/floating library references or inconsistent project runtime pins. The weekly `Audit consumer alignment` job also checks all four default branches against validated library main. An audit failure during pending rollout PRs means the rollout still needs review and merge; it does not silently rewrite branches.
+Dependabot groups shared-library references in each consumer. The coordinator remains active during migration. `CI policy` rejects mixed or floating library references and inconsistent project runtime pins. Review dependency PRs against the release SHA. The weekly `Audit consumer alignment` job checks all four default branches against the latest immutable library release. Dispatch it after a rollout to verify adoption.
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 
@@ -146,7 +176,7 @@ Contracts preserves its version files and changelog and regenerates and commits
 Swift sources for tagged SPM consumers.
 
 Rollout order:
-1. Publish and validate this library revision.
+1. Validate this library revision and publish its release.
 2. Pin a consumer to that revision and select its profile.
 3. Preview the release, then verify a real release and downstream publication.
 4. Remove that consumer's release configs, presets, and release dependencies.
