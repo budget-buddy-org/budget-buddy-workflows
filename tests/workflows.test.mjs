@@ -159,26 +159,20 @@ test('candidate image workflows never receive registry write, OIDC, or release c
   }
 });
 
-test('only published releases and main retries can start rollout, never a library push', () => {
+test('only a manual dispatch from main can start the fallback rollout', () => {
   const rollout = workflow('rollout-consumers');
   const allowed = new Function('github', `return (${rollout.jobs.select.if});`);
-  assert.deepEqual(Object.keys(rollout.on).sort(), ['release', 'schedule', 'workflow_dispatch']);
-  assert.deepEqual(rollout.on.release.types, ['published']);
-  const release = { tag_name: 'v3.0.0', prerelease: false };
-  const github = { event_name: 'release', ref: 'refs/tags/v3.0.0', event: { release } };
-  assert.equal(allowed(github), true);
-  assert.equal(allowed({ ...github, event: { release: { ...release, prerelease: true } } }), false);
-  for (const event_name of ['schedule', 'workflow_dispatch']) {
-    assert.equal(allowed({ event_name, ref: 'refs/heads/main' }), true);
-    assert.equal(allowed({ event_name, ref: 'refs/heads/feature' }), false);
+  assert.deepEqual(Object.keys(rollout.on), ['workflow_dispatch']);
+  assert.equal(allowed({ event_name: 'workflow_dispatch', ref: 'refs/heads/main' }), true);
+  for (const ref of ['refs/heads/feature', 'refs/tags/v3.0.0']) {
+    assert.equal(allowed({ event_name: 'workflow_dispatch', ref }), false);
   }
-  for (const event_name of ['push', 'pull_request', 'workflow_run']) {
+  for (const event_name of ['release', 'schedule', 'push', 'pull_request', 'workflow_run']) {
     assert.equal(allowed({ event_name, ref: 'refs/heads/main' }), false);
   }
-  const update = new Function('github', 'needs', `return (${rollout.jobs.update.if});`);
-  const selected = tag => ({ select: { outputs: { tag } } });
-  assert.equal(update(github, selected('v3.0.0')), true);
-  assert.equal(update(github, selected('v3.1.0')), false);
+  assert.equal(rollout.jobs.update.needs, 'select');
+  assert.equal(rollout.jobs.update.if, undefined);
+  assert.deepEqual(Object.keys(workflow('audit-consumers').on).sort(), ['schedule', 'workflow_dispatch']);
   assert.equal(rollout.jobs.select.steps[0].with.ref, 'main');
   assert.equal(rollout.jobs.update.steps[0].with.ref, '${{ needs.select.outputs.revision }}');
   assert.equal(rollout.jobs.update.steps.at(-1).env.LIBRARY_TAG, '${{ needs.select.outputs.tag }}');

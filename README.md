@@ -115,13 +115,13 @@ Confirm the release is immutable and resolves to the intended SHA with `gh relea
 
 ## Compatibility and updates
 
-Publishing the latest stable release triggers `rollout-consumers.yml`. A push to `main` alone runs validation. Weekly and manual retries use the same release selection as the audit. The selector resolves the published tag to a commit and requires successful main push validation for that SHA. If the release or validation evidence is missing, selection stops.
+Dependabot checks each consumer weekly and groups shared actions and reusable workflows in one `shared-workflows` PR. Before merging, verify the bot signature, check every pin against the latest immutable release commit, and run consumer CI and a release preview. `CI policy` rejects mixed or floating library references and inconsistent project runtime pins.
 
-The coordinator opens one update PR per consumer, changing only workflow and action pins. It preserves open PRs, application runtime declarations and lockfiles. Merging remains subject to consumer checks and review.
+The weekly `Audit consumer alignment` job checks all four default branches. Dispatch it after a rollout to verify adoption. The audit and fallback resolve the latest stable release tag to a commit and require successful main push validation for that SHA. If the release or validation evidence is missing, selection stops.
+
+During migration, `rollout-consumers.yml` is a manual fallback. Dispatch it from `main` only after checking for open Dependabot updates to avoid duplicate PRs. It changes only workflow and action pins. The same review and CI requirements apply.
 
 The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all four consumer repositories and have Workflows write permission to update `.github/workflows`.
-
-Dependabot groups shared-library references in each consumer. The coordinator remains active during migration. `CI policy` rejects mixed or floating library references and inconsistent project runtime pins. Review dependency PRs against the release SHA. The weekly `Audit consumer alignment` job checks all four default branches against the latest immutable library release. Dispatch it after a rollout to verify adoption.
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 

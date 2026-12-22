@@ -1,9 +1,5 @@
 name: Coordinate consumer updates
 on:
-  release:
-    types: [published]
-  schedule:
-    - cron: '47 8 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,9 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   select:
-    if: >-
-      (github.event_name == 'release' && !github.event.release.prerelease) ||
-      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -33,7 +27,6 @@ jobs:
         run: node scripts/rollout-consumers.mjs select
   update:
     needs: select
-    if: github.event_name != 'release' || github.event.release.tag_name == needs.select.outputs.tag
     strategy:
       fail-fast: false
       matrix:
