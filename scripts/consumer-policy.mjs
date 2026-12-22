@@ -5,7 +5,9 @@ import { nodeVersions } from './tool-versions.mjs';
 
 export const library = 'budget-buddy-org/budget-buddy-workflows';
 export const consumers = ['budget-buddy-contracts', 'budget-buddy-api', 'budget-buddy-web-app', 'budget-buddy-mcp-server'];
+export const stableTag = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const reference = /budget-buddy-org\/budget-buddy-workflows\/[^\s@"']+@([^\s"'#]+)/g;
+const pin = new RegExp(`(${reference.source})(["']?)([ \\t]*#.*)?`, 'g');
 export function workflowFiles(root) {
   return readdirSync(join(root, '.github/workflows')).filter(n => /\.ya?ml$/.test(n)).map(n => join(root, '.github/workflows', n));
 }
@@ -38,11 +40,16 @@ export function checkConsumer(root, revision) {
   }
   return result;
 }
-export function updateConsumer(root, revision) {
+export function updateConsumer(root, revision, tag) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid target revision');
+  if (!stableTag.test(tag)) throw new Error('Expected a stable library tag');
   for (const file of workflowFiles(root)) {
     const text = readFileSync(file, 'utf8');
-    const updated = text.replace(reference, match => match.slice(0, match.lastIndexOf('@') + 1) + revision);
+    const updated = text.replace(pin, (match, ref, old, quote, comment) => {
+      if (old === revision) return match;
+      const suffix = comment && !/^\s*#\s*v\d+\.\d+\.\d+\s*$/.test(comment) ? comment : ` # ${tag}`;
+      return ref.slice(0, -old.length) + revision + quote + suffix;
+    });
     if (text !== updated) writeFileSync(file, updated);
   }
 }

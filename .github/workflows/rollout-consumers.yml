@@ -1,9 +1,7 @@
 name: Coordinate consumer updates
 on:
-  workflow_run:
-    workflows: [Validate shared CI]
-    types: [completed]
-    branches: [main]
+  release:
+    types: [published]
   schedule:
     - cron: '47 8 * * 1'
   workflow_dispatch:
@@ -15,15 +13,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   select:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      tag: ${{ steps.select.outputs.tag }}
       revision: ${{ steps.select.outputs.revision }}
       consumers: ${{ steps.select.outputs.consumers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - id: select
         env:
@@ -31,6 +33,7 @@ jobs:
         run: node scripts/rollout-consumers.mjs select
   update:
     needs: select
+    if: github.event_name != 'release' || github.event.release.tag_name == needs.select.outputs.tag
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +64,7 @@ jobs:
       - name: Propose one consistent consumer update
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          LIBRARY_TAG: ${{ needs.select.outputs.tag }}
           LIBRARY_REVISION: ${{ needs.select.outputs.revision }}
           CONSUMER: ${{ matrix.consumer }}
         run: node scripts/rollout-consumers.mjs update

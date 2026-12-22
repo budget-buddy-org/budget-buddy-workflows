@@ -2,7 +2,7 @@
 
 ## Current rollout
 
-The [library validation runs](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/validate.yml?query=branch%3Amain+event%3Apush) identify the tested main commit. The [consumer alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/audit-consumers.yml) checks each consumer’s main branch against that revision and validates its local runtime declarations. Check the run date and target before using a result for rollback.
+The [consumer alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/audit-consumers.yml) resolves the [latest immutable library release](https://github.com/budget-buddy-org/budget-buddy-workflows/releases/latest) to its tag commit, verifies [main push validation](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/validate.yml?query=branch%3Amain+event%3Apush) for that commit and checks all four default branches. Unreleased changes on library main do not advance the target. Check the release tag, SHA and run date before using the result for rollback.
 
 After the rollout PRs merge, dispatch the alignment audit. For a breaking interface change, add an entry below naming the migration, affected consumers, and links to the consumer PRs and their verification. Record outstanding production checks explicitly. Keep immutable revisions under dated Historical headings so the current instructions stay valid when pins advance.
 
@@ -16,7 +16,7 @@ Before adopting this interface, add the runtime files alongside the workflow pin
 - [Contracts #183](https://github.com/budget-buddy-org/budget-buddy-contracts/pull/183) uses both `.java-version` and `.node-version`. Verify generation, TypeScript checks and the Maven publication consumer.
 - [Web #229](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/229) pins Node to the Dockerfile default. Verify lint, build, tests and both native image checks.
 
-The Node consumers retain their own pnpm declarations and lockfiles. Check that shared tooling upgrades leave these files unchanged. Production publication and the post-merge audit require separate verification.
+The Node consumers retain their own pnpm declarations and lockfiles. Check that shared tooling upgrades leave these files unchanged. A successful preview does not establish production publication.
 
 ### Gradle CI authentication
 
@@ -32,6 +32,19 @@ API and web switched to `profile: application` in [API #254](https://github.com/
 
 - API published [release v1.18.0](https://github.com/budget-buddy-org/budget-buddy-api/releases/tag/v1.18.0) and [the tagged image](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/45197044322).
 - Web passed [candidate image verification](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/44298186684). Record the first genuine post-migration release and its successful tagged image publication here before retiring the compatibility profiles. [Tracking issue #19](https://github.com/budget-buddy-org/budget-buddy-workflows/issues/19)
+
+## Historical verification — 2026-12-22
+
+[Library #42](https://github.com/budget-buddy-org/budget-buddy-workflows/pull/42) passed [main validation](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/50989484092) at `6b7cab58e3d04a6ee1fbd91b32291be33318d310`. The [post-merge alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/51001989024) confirmed all 39 references on this commit before release-based selection was introduced.
+
+| Consumer | References | Release preview | Main run |
+| --- | ---: | --- | --- |
+| API | 11 | [Passed](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/50989819844) | [Passed](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/51001919185) |
+| MCP | 11 | [Passed](https://github.com/budget-buddy-org/budget-buddy-mcp-server/actions/runs/50989819292) | [Passed](https://github.com/budget-buddy-org/budget-buddy-mcp-server/actions/runs/51001876474) |
+| Web | 9 | [Passed](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/50989695218) | [Passed](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/51001956198) |
+| Contracts | 8 | [Passed](https://github.com/budget-buddy-org/budget-buddy-contracts/actions/runs/50993546848) | [Passed](https://github.com/budget-buddy-org/budget-buddy-contracts/actions/runs/51001898874) |
+
+All four release jobs found no release-worthy changes. No application tag or production artifact was published by this migration.
 
 ## Historical verification — 2026-11-23
 
