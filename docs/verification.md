@@ -2,11 +2,21 @@
 
 ## Current rollout
 
-The [library validation runs](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/validate.yml?query=branch%3Amain+event%3Apush) identify the tested main commit. The [consumer alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/audit-consumers.yml) compares each consumer’s main branch and runtime metadata with that revision. Check the run date and target before using a result for rollback.
+The [library validation runs](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/validate.yml?query=branch%3Amain+event%3Apush) identify the tested main commit. The [consumer alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/workflows/audit-consumers.yml) checks each consumer’s main branch against that revision and validates its local runtime declarations. Check the run date and target before using a result for rollback.
 
 After the rollout PRs merge, dispatch the alignment audit. For a breaking interface change, add an entry below naming the migration, affected consumers, and links to the consumer PRs and their verification. Record outstanding production checks explicitly. Keep immutable revisions under dated Historical headings so the current instructions stay valid when pins advance.
 
 ## Interface changes
+
+### Application-owned runtimes
+
+Before adopting this interface, add the runtime files alongside the workflow pins. Earlier library revisions keep their existing behavior.
+
+- [API #272](https://github.com/budget-buddy-org/budget-buddy-api/pull/272) and [MCP #5](https://github.com/budget-buddy-org/budget-buddy-mcp-server/pull/5) use `.java-version` for Gradle and CI. Verify the build, integration tests and both native image checks.
+- [Contracts #183](https://github.com/budget-buddy-org/budget-buddy-contracts/pull/183) uses both `.java-version` and `.node-version`. Verify generation, TypeScript checks and the Maven publication consumer.
+- [Web #229](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/229) pins Node to the Dockerfile default. Verify lint, build, tests and both native image checks.
+
+The Node consumers retain their own pnpm declarations and lockfiles. Check that shared tooling upgrades leave these files unchanged. Production publication and the post-merge audit require separate verification.
 
 ### Gradle CI authentication
 

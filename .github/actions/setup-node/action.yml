@@ -1,5 +1,5 @@
 name: Set up Budget Buddy Node tooling
-description: Centrally versioned Node and pnpm, package authentication, cache, and frozen installation
+description: Project Node and pnpm, package authentication, cache, and frozen installation
 inputs:
   cache:
     description: Cache workspace dependencies; disable for tooling outside the workspace
@@ -27,8 +27,11 @@ runs:
       run: echo "path=$(realpath "$TOOLING_DIRECTORY")" >> "$GITHUB_OUTPUT"
     - uses: $/.github/actions/tool-versions
       id: versions
+      with:
+        working-directory: ${{ steps.directory.outputs.path }}
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
+        dest: ${{ runner.temp }}/pnpm-${{ steps.versions.outputs.pnpm }}
         version: ${{ steps.versions.outputs.pnpm }}
         package_json_file: ${{ steps.directory.outputs.path }}/package.json
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
