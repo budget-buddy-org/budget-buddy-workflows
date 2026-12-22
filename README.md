@@ -15,7 +15,7 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | `gradle-dependency-submission.yml` | API, MCP | Dependency graph submission with package-read access |
 | Container actions and `publish-image.yml` | API, MCP, web | Source-bound digest handoff, scans, signed manifest, tag promotion |
 
-All consumers use the same full library commit SHA for shared workflows and actions. Reusable workflows are called as jobs. Composite actions are used where a repository keeps its own steps, such as contracts publishing. Internally, `$/` resolves actions from this library at the running workflow's commit, independent of the caller checkout. This requires GitHub.com support for [same-repository action references](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
+Each consumer pins all shared workflows and actions to one full release commit SHA. Reusable workflows are called as jobs. Composite actions are used where a repository keeps its own steps, such as contracts publishing. Internally, `$/` resolves actions from this library at the running workflow's commit, independent of the caller checkout. This requires GitHub.com support for [same-repository action references](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 
 ## Runtime policy
 
@@ -99,7 +99,7 @@ Review the changes since the last release and prepare migration notes for breaki
 
 ```sh
 git fetch origin main --tags
-sha=$(node scripts/rollout-consumers.mjs candidate) && echo "$sha"
+sha=$(node scripts/library-release.mjs candidate) && echo "$sha"
 ```
 
 The preflight requires repository access to read release settings, enabled immutability and successful push validation of the exact main commit. After reviewing the SHA, publish the signed tag and release using GitHub CLI. Replace the example version and supply the reviewed notes.
@@ -115,13 +115,11 @@ Confirm the release is immutable and resolves to the intended SHA with `gh relea
 
 ## Compatibility and updates
 
-Dependabot checks each consumer weekly and groups shared actions and reusable workflows in one `shared-workflows` PR. Before merging, verify the bot signature, check every pin against the latest immutable release commit, and run consumer CI and a release preview. `CI policy` rejects mixed or floating library references and inconsistent project runtime pins.
+Dependabot checks each consumer weekly and groups shared actions and reusable workflows in one `shared-workflows` PR. Only `budget-buddy-org/budget-buddy-workflows` and its paths are exempt from the three-day GitHub Actions cooldown. For an immediate check, trigger the consumer's [GitHub Actions version update](https://docs.github.com/en/rest/dependabot/updates) for directory `/`.
 
-The weekly `Audit consumer alignment` job checks all four default branches. Dispatch it after a rollout to verify adoption. The audit and fallback resolve the latest stable release tag to a commit and require successful main push validation for that SHA. If the release or validation evidence is missing, selection stops.
+Verify the Dependabot signature, compare every changed pin with the latest immutable release commit, and run consumer CI and a release preview before merging. `CI policy` rejects mixed or floating library references and inconsistent project runtime pins. Each repository can merge its update independently.
 
-During migration, `rollout-consumers.yml` is a manual fallback. Dispatch it from `main` only after checking for open Dependabot updates to avoid duplicate PRs. It changes only workflow and action pins. The same review and CI requirements apply.
-
-The coordinator uses the existing App, with contents, pull-request and workflows write permission scoped to one consumer per job. It never checks out PR code or consumes PR artifacts. Normal workflow tokens stay read-only except for package reads. The App must be installed on all four consumer repositories and have Workflows write permission to update `.github/workflows`.
+The weekly read-only `Audit consumer alignment` job checks all four default branches against the latest immutable release. It requires successful main validation of the tagged commit. Dispatch it after a rollout to verify adoption. The library needs no cross-repository write access to update consumers.
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 
@@ -152,7 +150,7 @@ API and web use thin `container-check.yml` callers for stack-specific reusable c
 
 These checks use only contents/package read permissions, never registry writes, signing, release credentials or `pull_request_target`. PR caches have a separate prefix from release caches. Forks use their normal restricted token; private-package access remains subject to GitHub's package permissions. Full signing, registry handoff and tag promotion remain covered by trusted candidate/manual and genuine release runs.
 
-For branch protection, require `policy / policy` in all four repositories. Image matrix checks are path-filtered and should not be required globally on unrelated PRs. The coordinator opens reviewable PRs and never bypasses branch rules or enables workflow approval.
+For branch protection, require `policy / policy` in all four repositories. Image matrix checks are path-filtered and should not be required globally on unrelated PRs.
 
 
 ## Managed release profiles
@@ -206,9 +204,8 @@ with the PR title as the squash subject. Use `!` in the title for breaking
 changes so the signal survives squash merging. Ordinary branch commits are free
 form. The legacy commitlint workflow remains available during migration.
 
-Managed Gradle releases do not install consumer Node dependencies. Consumer
-policy and automatic rollout support Gradle projects without package.json or a
-pnpm lockfile.
+Managed Gradle releases and consumer policy support Gradle projects without a
+`package.json` or pnpm lockfile.
 
 ## Gradle SonarQube Cloud analysis
 

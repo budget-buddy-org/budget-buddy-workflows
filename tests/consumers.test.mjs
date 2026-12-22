@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { consumers, checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
-import { latestRelease, releaseCandidate, validatedRevision } from '../scripts/rollout-consumers.mjs';
+import { checkConsumer } from '../scripts/consumer-policy.mjs';
+import { latestRelease, releaseCandidate, validatedRevision } from '../scripts/library-release.mjs';
 const sha = 'a'.repeat(40), next = 'b'.repeat(40);
 const versions = { node: '26.13.1', pnpm: '12.21.0' };
 function fixture() {
@@ -37,7 +37,7 @@ test('consistency rejects mixed refs, floating refs and mismatched runtime metad
     assert.throws(() => checkConsumer(root, sha), /lockfile/);
   } finally { rmSync(root, { recursive: true }); }
 });
-test('comments cannot satisfy the policy or cause an update to rewrite examples', t => {
+test('commented steps and trailing pin notes do not count as active references', t => {
   const root = fixture();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, '.github/workflows/ci.yml');
@@ -50,10 +50,7 @@ test('comments cannot satisfy the policy or cause an update to rewrite examples'
   const step = revision => `  - uses: "${ref}${revision}"${note}\r\n`;
   writeFileSync(file, example + step(sha));
   assert.equal(checkConsumer(root, sha).references, 1);
-  updateConsumer(root, next, 'v3.0.1');
-  assert.equal(readFileSync(file, 'utf8'), example + step(next));
-  assert.equal(checkConsumer(root, next).references, 1);
-  assert.throws(() => checkConsumer(root, sha), /same library revision/);
+  assert.throws(() => checkConsumer(root, next), /same library revision/);
 });
 
 test('consumer policy rejects references to the retired repository name', () => {
@@ -62,17 +59,6 @@ test('consumer policy rejects references to the retired repository name', () => 
     writeFileSync(join(root, '.github/workflows/ci.yml'), `uses: budget-buddy-org/ci-workflows/.github/workflows/web-ci.yml@${sha}\n`);
     assert.throws(() => checkConsumer(root, sha), /Every shared action\/workflow/);
   } finally { rmSync(root, { recursive: true }); }
-});
-test('shared revision updates preserve app runtime declarations and locks', () => {
-  const root = fixture();
-  try {
-    const files = ['.node-version', 'package.json', 'pnpm-lock.yaml', 'Dockerfile'];
-    const before = files.map(file => readFileSync(join(root, file), 'utf8'));
-    updateConsumer(root, next, 'v3.0.0');
-    assert.equal(checkConsumer(root, next).revision, next);
-    assert.deepEqual(files.map(file => readFileSync(join(root, file), 'utf8')), before);
-    assert.throws(() => updateConsumer(root, 'main'), /Invalid/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 test('only the exact release commit passing main push validation is eligible', () => {
   const good = { head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' };
@@ -97,7 +83,7 @@ test('preflight requires immutability and validates main independently of the de
   assert.equal(releaseCandidate(get), next);
 });
 
-test('rollout and audit resolve the release tag even when main advances', () => {
+test('the audit resolves the release tag even when main advances', () => {
   const get = path => {
     if (path === 'releases/latest') return release;
     if (path === 'commits/refs/tags/v3.0.0') return { sha };
@@ -117,32 +103,7 @@ test('never fall back to main when the latest release is missing, mutable, or no
   }
 });
 
-test('pin updates label new versions and preserve quotes, notes and already aligned pins', t => {
-  const root = fixture();
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const file = join(root, '.github/workflows/ci.yml');
-  const ref = 'budget-buddy-org/budget-buddy-workflows/.github/workflows/web-ci.yml@';
-  writeFileSync(file, [
-    `uses: ${ref}${sha}`,
-    `uses: "${ref}${sha}" # v2.0.0`,
-    `uses: ${ref}${sha} # keep this note`,
-    `uses: ${ref}${next}`,
-  ].join('\n'));
-  assert.throws(() => updateConsumer(root, next, 'latest'), /stable/);
-  updateConsumer(root, next, 'v3.0.0');
-  const expected = [
-    `uses: ${ref}${next} # v3.0.0`,
-    `uses: "${ref}${next}" # v3.0.0`,
-    `uses: ${ref}${next} # keep this note`,
-    `uses: ${ref}${next}`,
-  ].join('\n');
-  assert.equal(readFileSync(file, 'utf8'), expected);
-  updateConsumer(root, next, 'v3.0.0');
-  assert.equal(readFileSync(file, 'utf8'), expected);
-  assert.equal(checkConsumer(root, next).references, 4);
-});
-
-test('Gradle consumers can remove Node tooling without breaking coordinated updates', () => {
+test('Gradle-only consumers require a JDK major and no Node lockfile', () => {
   const root = fixture();
   try {
     rmSync(join(root, '.node-version'));
@@ -154,10 +115,9 @@ test('Gradle consumers can remove Node tooling without breaking coordinated upda
     writeFileSync(join(root, '.java-version'), 'latest');
     assert.throws(() => checkConsumer(root, sha), /JDK major/);
     writeFileSync(join(root, '.java-version'), '25\n');
-    updateConsumer(root, next, 'v3.0.0');
-    assert.deepEqual(checkConsumer(root, next), { revision: next, references: 1, java: '25' });
+    assert.deepEqual(checkConsumer(root, sha), { revision: sha, references: 1, java: '25' });
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'stale');
-    assert.throws(() => checkConsumer(root, next), /obsolete lockfile/);
+    assert.throws(() => checkConsumer(root, sha), /obsolete lockfile/);
   } finally { rmSync(root, { recursive: true }); }
 });
 
@@ -168,15 +128,6 @@ test('verification records keep literal library pins in dated historical section
   for (const line of document.split('\n')) {
     if (/^#{1,2} /.test(line)) historical = /^## Historical verification — \d{4}-\d{2}-\d{2}$/.test(line);
     if (!historical) assert.doesNotMatch(line, /\b[0-9a-f]{40}\b/i, 'Put immutable pins in dated Historical sections');
-  }
-});
-
-test('audit checks out and checks every rollout consumer', () => {
-  const audit = readFileSync(new URL('../.github/workflows/audit-consumers.yml', import.meta.url), 'utf8');
-  const paths = audit.match(/for consumer in (.+); do/)[1].split(' ');
-  for (const consumer of consumers) {
-    const checkout = audit.split('repository: budget-buddy-org/' + consumer + '\n')[1];
-    assert.ok(paths.includes(checkout.match(/path: (\S+)/)[1]));
   }
 });
 

@@ -159,32 +159,38 @@ test('candidate image workflows never receive registry write, OIDC, or release c
   }
 });
 
-test('only a manual dispatch from main can start the fallback rollout', () => {
-  const rollout = workflow('rollout-consumers');
-  const allowed = new Function('github', `return (${rollout.jobs.select.if});`);
-  assert.deepEqual(Object.keys(rollout.on), ['workflow_dispatch']);
-  assert.equal(allowed({ event_name: 'workflow_dispatch', ref: 'refs/heads/main' }), true);
-  for (const ref of ['refs/heads/feature', 'refs/tags/v3.0.0']) {
-    assert.equal(allowed({ event_name: 'workflow_dispatch', ref }), false);
+test('the alignment audit reads all four default branches without an App token', () => {
+  const audit = workflow('audit-consumers');
+  assert.deepEqual(Object.keys(audit.on).sort(), ['schedule', 'workflow_dispatch']);
+  assert.deepEqual(audit.permissions, { contents: 'read', actions: 'read' });
+  assert.doesNotMatch(JSON.stringify(audit), /secrets\.|create-github-app-token|"write"/);
+  const steps = audit.jobs.audit.steps;
+  assert.equal(steps.find(step => step.id === 'target').run, 'node scripts/library-release.mjs select');
+  const checkouts = steps.filter(step => step.uses?.startsWith('actions/checkout@'));
+  assert.ok(checkouts.every(step => step.with['persist-credentials'] === false));
+  assert.equal(checkouts[1].with.ref, '${{ steps.target.outputs.revision }}');
+  const consumers = checkouts.filter(step => step.with.repository);
+  assert.deepEqual(consumers.map(step => step.with.repository).sort(),
+    ['api', 'contracts', 'mcp-server', 'web-app'].map(name => 'budget-buddy-org/budget-buddy-' + name));
+  const check = steps.at(-1);
+  assert.equal(check.env.LIBRARY_REVISION, '${{ steps.target.outputs.revision }}');
+  assert.ok(consumers.every(step => step.with.ref === 'main'));
+  const paths = check.run.match(/for consumer in (.+); do/)[1].split(' ');
+  assert.deepEqual(paths.sort(), consumers.map(step => step.with.path).sort());
+});
+
+test('App tokens request explicit permissions in the caller repository only', () => {
+  for (const file of readdirSync('.github/workflows').filter(name => /\.ya?ml$/.test(name))) {
+    const config = load(readFileSync(join('.github/workflows', file), 'utf8'));
+    for (const { steps = [] } of Object.values(config.jobs)) {
+      for (const step of steps.filter(s => s.uses?.startsWith('actions/create-github-app-token@'))) {
+        assert.equal(step.with.owner, '${{ github.repository_owner }}', file);
+        assert.equal(step.with.repositories, '${{ github.event.repository.name }}', file);
+        assert.equal(step.with['permission-contents'], 'write', file);
+        assert.equal(step.with['permission-workflows'], undefined, file);
+      }
+    }
   }
-  for (const event_name of ['release', 'schedule', 'push', 'pull_request', 'workflow_run']) {
-    assert.equal(allowed({ event_name, ref: 'refs/heads/main' }), false);
-  }
-  assert.equal(rollout.jobs.update.needs, 'select');
-  assert.equal(rollout.jobs.update.if, undefined);
-  assert.deepEqual(Object.keys(workflow('audit-consumers').on).sort(), ['schedule', 'workflow_dispatch']);
-  assert.equal(rollout.jobs.select.steps[0].with.ref, 'main');
-  assert.equal(rollout.jobs.update.steps[0].with.ref, '${{ needs.select.outputs.revision }}');
-  assert.equal(rollout.jobs.update.steps.at(-1).env.LIBRARY_TAG, '${{ needs.select.outputs.tag }}');
-  for (const job of [rollout.jobs.select, workflow('audit-consumers').jobs.audit]) {
-    assert.ok(job.steps.some(step => step.run === 'node scripts/rollout-consumers.mjs select'));
-  }
-  assert.equal(rollout.permissions.contents, 'read');
-  assert.equal(rollout.permissions.packages, undefined);
-  assert.doesNotMatch(JSON.stringify(rollout.jobs.update), /NODE_AUTH_TOKEN|pnpm\/action-setup|actions\/setup-node/);
-  const token = rollout.jobs.update.steps.find(step => step.id === 'app');
-  assert.equal(token.with.repositories, '${{ matrix.consumer }}');
-  assert.equal(token.with['permission-workflows'], 'write');
 });
 
 test('Gradle scans use only the OIDC token and skip untrusted pull requests', () => {

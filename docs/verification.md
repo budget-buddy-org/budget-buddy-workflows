@@ -35,6 +35,19 @@ API and web switched to `profile: application` in [API #254](https://github.com/
 
 ## Historical verification — 2026-12-22
 
+### Signed Dependabot updates
+
+The [v3.0.1 release](https://github.com/budget-buddy-org/budget-buddy-workflows/releases/tag/v3.0.1) resolved to `fd68bbb0daa9e29e681e04ce43ec8d6f1236e8c1`. Each consumer exempted only this library from the GitHub Actions cooldown. Dependabot opened one signed PR per repository. All four previews passed without publishing. The [alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/51130039665) confirmed all 39 pins after merge.
+
+| Consumer | Dependabot PR | Pins | Release preview |
+| --- | --- | ---: | --- |
+| API | [#274](https://github.com/budget-buddy-org/budget-buddy-api/pull/274) | 11 | [Passed](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/51069078328) |
+| MCP | [#7](https://github.com/budget-buddy-org/budget-buddy-mcp-server/pull/7) | 11 | [Passed](https://github.com/budget-buddy-org/budget-buddy-mcp-server/actions/runs/51067311258) |
+| Web | [#231](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/231) | 9 | [Passed](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/51068799986) |
+| Contracts | [#185](https://github.com/budget-buddy-org/budget-buddy-contracts/pull/185) | 8 | [Passed](https://github.com/budget-buddy-org/budget-buddy-contracts/actions/runs/51129412856) |
+
+### Application runtime migration
+
 [Library #42](https://github.com/budget-buddy-org/budget-buddy-workflows/pull/42) passed [main validation](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/50989484092) at `6b7cab58e3d04a6ee1fbd91b32291be33318d310`. The [post-merge alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/51001989024) confirmed all 39 references on this commit before release-based selection was introduced.
 
 | Consumer | References | Release preview | Main run |
