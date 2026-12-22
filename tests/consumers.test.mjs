@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { consumers, checkConsumer, updateConsumer } from '../scripts/consumer-policy.mjs';
-import { latestRelease, validatedRevision } from '../scripts/rollout-consumers.mjs';
+import { latestRelease, releaseCandidate, validatedRevision } from '../scripts/rollout-consumers.mjs';
 const sha = 'a'.repeat(40), next = 'b'.repeat(40);
 const versions = { node: '26.13.1', pnpm: '12.21.0' };
 function fixture() {
@@ -67,6 +67,17 @@ test('only the exact release commit passing main push validation is eligible', (
 });
 
 const release = { tag_name: 'v3.0.0', immutable: true, draft: false, prerelease: false, target_commitish: 'main' };
+test('preflight requires immutability and validates main independently of the deployed version', () => {
+  assert.throws(() => releaseCandidate(() => ({ enabled: false })), /Enable immutable/);
+  const get = path => {
+    if (path === 'immutable-releases') return { enabled: true };
+    if (path === 'commits/main') return { sha: next };
+    assert.ok(path.includes(`head_sha=${next}`));
+    return { workflow_runs: [{ head_sha: next, head_branch: 'main', event: 'push', conclusion: 'success' }] };
+  };
+  assert.equal(releaseCandidate(get), next);
+});
+
 test('rollout and audit resolve the release tag even when main advances', () => {
   const get = path => {
     if (path === 'releases/latest') return release;

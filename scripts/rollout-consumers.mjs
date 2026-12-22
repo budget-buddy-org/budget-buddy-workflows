@@ -16,6 +16,11 @@ export function validatedRevision(sha, get = api) {
   return sha;
 }
 
+export function releaseCandidate(get = api) {
+  if (get('immutable-releases').enabled !== true) throw new Error('Enable immutable releases before publishing');
+  return validatedRevision(get('commits/main').sha, get);
+}
+
 export function latestRelease(get = api) {
   const { tag_name: tag, immutable, draft, prerelease } = get('releases/latest');
   if (immutable !== true || draft !== false || prerelease !== false || !stableTag.test(tag)) {
@@ -28,10 +33,16 @@ export function latestRelease(get = api) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   if (mode === 'candidate') {
-    if (api('immutable-releases').enabled !== true) throw new Error('Enable immutable releases before publishing');
-    console.log(validatedRevision(api('commits/main').sha));
+    console.log(releaseCandidate());
   } else if (mode === 'select') {
-    const { tag, sha } = latestRelease();
+    let target;
+    try {
+      target = latestRelease();
+    } catch (error) {
+      console.error('Cannot select a workflow release. Check the latest immutable GitHub release and its main push validation.', error.message);
+      process.exit(1);
+    }
+    const { tag, sha } = target;
     appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nrevision=${sha}\nconsumers=${JSON.stringify(consumers)}\n`);
     console.log(`Validated library release: ${tag} (${sha})`);
   } else if (mode === 'update') {
