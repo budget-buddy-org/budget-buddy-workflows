@@ -142,6 +142,66 @@ test('container publication allows latest only for the exact default-branch push
   assert.equal(enabled({ event_name: 'workflow_dispatch' }, { containers: false }), false);
 });
 
+test('image builds accept published releases and manual candidates only', () => {
+  const image = workflow('build-image');
+  const { prepare, build, publish } = image.jobs;
+  assert.deepEqual(Object.keys(image.on), ['workflow_call']);
+  assert.equal(image.on.workflow_call.inputs.publish.default, false);
+  assert.deepEqual(image.permissions, { contents: 'read' });
+  assert.deepEqual(build.permissions, { contents: 'read', packages: 'write' });
+  assert.equal(build.needs, 'prepare');
+  assert.deepEqual(publish.needs, ['prepare', 'build']);
+  assert.equal(publish.uses, './.github/workflows/publish-image.yml');
+  const allowed = new Function('github', `return (${prepare.if});`);
+  for (const event_name of ['pull_request', 'pull_request_target', 'push', 'workflow_call']) {
+    assert.equal(allowed({ event_name }), false);
+  }
+  const release = { event_name: 'release', event: { action: 'published', release: { tag_name: 'v1.2.3' } } };
+  const manual = { event_name: 'workflow_dispatch', event: { release: {} }, ref: 'refs/heads/main' };
+  assert.equal(allowed({ event_name: 'release', event: { action: 'created' } }), false);
+  assert.equal(allowed(release), true);
+  assert.equal(allowed(manual), true);
+  const metadata = prepare.steps.find(step => step.id === 'metadata').with;
+  const evaluate = expression => new Function('github', 'inputs', `return (${expression.slice(3, -2)});`);
+  const ref = evaluate(prepare.env.SOURCE_REF);
+  assert.equal(ref(release, { ref: 'other' }), 'v1.2.3');
+  assert.equal(ref(manual, {}), manual.ref);
+  assert.equal(ref(manual, { ref: 'test' }), 'test');
+  assert.equal(metadata.ref, prepare.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref);
+  assert.equal(metadata.publish, publish.with.publish);
+  const promote = evaluate(metadata.publish);
+  assert.equal(promote(release, { publish: false }), true);
+  for (const publish of [false, true]) assert.equal(promote(manual, { publish }), publish);
+});
+
+test('each native builder sends one source-bound digest to the same publisher', () => {
+  const { prepare, build, publish } = workflow('build-image').jobs;
+  const reject = new Function('inputs', `return (${prepare.steps[0].if});`);
+  assert.equal(reject({ builder: 'unknown' }), true);
+  const versionFile = prepare.steps.find(step => step.id === 'metadata').with['version-file'];
+  const select = new Function('inputs', `return (${versionFile.slice(3, -2)});`);
+  assert.deepEqual(build.strategy.matrix.include, workflow('gradle-image-check').jobs.image.strategy.matrix.include);
+  const { steps } = build;
+  const record = steps.find(step => step.uses === '$/.github/actions/image-record').with;
+  assert.equal(record['source-sha'], steps[0].with.ref);
+  assert.equal(record['source-sha'], publish.with['source-sha']);
+  assert.equal(record.version, publish.with.version);
+  assert.equal(record.digest, '${{ steps.gradle.outputs.digest || steps.web.outputs.digest }}');
+  for (const [builder, file] of [['gradle', 'gradle.properties'], ['web', 'package.json']]) {
+    assert.equal(reject({ builder }), false);
+    assert.equal(select({ builder }), file);
+    const active = steps.filter(step => !step.if || new Function('inputs', `return (${step.if});`)({ builder }));
+    assert.deepEqual(active.map(step => step.id).filter(Boolean), [builder]);
+    assert.equal(active.some(step => step.uses === '$/.github/actions/setup-gradle'), builder === 'gradle');
+    assert.equal(active.some(step => step.run === 'sh docker/smoke-test.sh'), builder === 'web');
+    assert.equal(active.at(-1).with, record);
+  }
+  const web = steps.find(step => step.id === 'web').with;
+  assert.equal(web.sbom, true);
+  assert.equal(web.provenance, 'mode=max');
+  assert.match(steps.find(step => step.id === 'gradle').run, /oci-mediatypes=true/);
+});
+
 test('candidate image workflows never receive registry write, OIDC, or release credentials', () => {
   for (const name of ['gradle-image-check', 'web-image-check']) {
     const candidate = workflow(name);

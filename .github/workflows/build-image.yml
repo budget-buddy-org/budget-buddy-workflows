@@ -1,0 +1,140 @@
+name: Build and publish application image
+on:
+  workflow_call:
+    inputs:
+      builder:
+        description: gradle for Spring Boot buildpacks or web for the application Dockerfile
+        type: string
+        required: true
+      ref:
+        type: string
+        default: ''
+      publish:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: image-build-${{ github.repository }}-${{ github.event.release.tag_name || inputs.ref || github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.action == 'published')
+    env:
+      SOURCE_REF: ${{ github.event.release.tag_name || inputs.ref || github.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.metadata.outputs.image }}
+      version: ${{ steps.metadata.outputs.version }}
+      source-sha: ${{ steps.metadata.outputs.source-sha }}
+      node-version: ${{ steps.metadata.outputs.node-version }}
+      pnpm-version: ${{ steps.metadata.outputs.pnpm-version }}
+    steps:
+      - name: Reject unsupported builder
+        if: inputs.builder != 'gradle' && inputs.builder != 'web'
+        run: |
+          echo "::error::Choose the gradle or web builder"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_REF }}
+      - uses: $/.github/actions/image-metadata
+        id: metadata
+        with:
+          version-file: ${{ inputs.builder == 'gradle' && 'gradle.properties' || 'package.json' }}
+          ref: ${{ env.SOURCE_REF }}
+          publish: ${{ github.event_name == 'release' || inputs.publish }}
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source-sha }}
+          persist-credentials: false
+      - uses: $/.github/actions/setup-container
+      - uses: $/.github/actions/setup-gradle
+        if: inputs.builder == 'gradle'
+      - name: Build and push a Spring Boot image
+        if: inputs.builder == 'gradle'
+        id: gradle
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          tag="$IMAGE:ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$ARCH"
+          ./gradlew bootBuildImage -x test --imagePlatform="$PLATFORM" --imageName="$tag" -Pversion="$VERSION"
+          docker push "$tag"
+          ref=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
+          # Buildpacks emit Docker media types; export OCI before the shared
+          # publisher adds source/version annotations to the final index.
+          docker buildx build --platform "$PLATFORM" \
+            --output "type=image,name=$tag,push=true,oci-mediatypes=true" \
+            --metadata-file "$RUNNER_TEMP/image.json" - <<EOF
+          FROM $ref
+          EOF
+          digest=$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/image.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Build and push the web image by digest
+        if: inputs.builder == 'web'
+        id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.source-sha }}
+          build-args: |
+            NODE_VERSION=${{ needs.prepare.outputs.node-version }}
+            PNPM_VERSION=${{ needs.prepare.outputs.pnpm-version }}
+            APP_VERSION=${{ needs.prepare.outputs.version }}
+          secrets: github_token=${{ github.token }}
+          sbom: true
+          provenance: mode=max
+          outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=buildx-${{ matrix.arch }}
+          cache-to: type=gha,scope=buildx-${{ matrix.arch }},mode=max
+      - name: Verify native container startup and runtime configuration
+        if: inputs.builder == 'web'
+        env:
+          IMAGE_REF: ${{ needs.prepare.outputs.image }}@${{ steps.web.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+        run: sh docker/smoke-test.sh
+      - uses: $/.github/actions/image-record
+        with:
+          digest: ${{ steps.gradle.outputs.digest || steps.web.outputs.digest }}
+          platform: ${{ matrix.platform }}
+          version: ${{ needs.prepare.outputs.version }}
+          source-sha: ${{ needs.prepare.outputs.source-sha }}
+  publish:
+    needs: [prepare, build]
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+      id-token: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      source-sha: ${{ needs.prepare.outputs.source-sha }}
+      publish: ${{ github.event_name == 'release' || inputs.publish }}
