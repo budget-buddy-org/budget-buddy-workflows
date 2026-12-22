@@ -13,7 +13,8 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
 | `release.yml` | API, MCP, contracts, web | Repository-scoped App authentication and serialized semantic-release |
 | `gradle-dependency-submission.yml` | API, MCP | Dependency graph submission with package-read access |
-| Container actions and `publish-image.yml` | API, MCP, web | Source-bound digest handoff, scans, signed manifest, tag promotion |
+| `build-image.yml` | API, MCP, web | Resolve the source commit, build native images and call `publish-image.yml` |
+| `publish-image.yml` | Application builds and library fixtures | Validate and scan digests, sign the manifest and promote tags |
 
 Each consumer pins all shared workflows and actions to one full release commit SHA. Reusable workflows are called as jobs. Composite actions are used where a repository keeps its own steps, such as contracts publishing. Internally, `$/` resolves actions from this library at the running workflow's commit, independent of the caller checkout. This requires GitHub.com support for [same-repository action references](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 
@@ -54,7 +55,11 @@ Release callers pass the two App secrets explicitly and depend on successful val
 
 ## Image publication
 
-Both builders resolve the requested ref to one immutable commit before building native amd64 and arm64 images. API uses buildpacks followed by a Buildx OCI export (Docker manifest lists cannot retain index annotations); web uses its Dockerfile and receives Node/pnpm build arguments from its own checkout. Web retains SBOM, provenance, BuildKit secrets, and separate platform caches.
+Keep the `release.published` and `workflow_dispatch` triggers in each application. Call `build-image.yml` with `builder: gradle` for API and MCP or `builder: web` for web. Forward the optional manual inputs `ref` (string) and `publish` (boolean, default `false`). Published releases always use the event tag and enable promotion.
+
+The calling job grants `contents: read`, `packages: write`, `security-events: write` and `id-token: write`. No application secrets are required. Only the nested publisher signs images. Pull requests use the separate read-only image checks.
+
+Both builders use one resolved commit for native amd64 and arm64 builds. Gradle uses buildpacks followed by a Buildx OCI export to preserve index annotations. Web uses its Dockerfile with project Node and pnpm versions, SBOM, provenance, BuildKit secrets and separate platform caches. Each web image must pass `docker/smoke-test.sh` before its digest is recorded.
 
 ```mermaid
 flowchart LR
@@ -67,7 +72,7 @@ flowchart LR
 
 Platform records bind the repository, version, source ref, source SHA, architecture, and registry digest. Missing, duplicated, or mixed records fail publication. The assembled index carries and validates the exact source ref and SHA. Records are retained for three days and replaced on build reruns.
 
-One [vulnerability policy](container-policy.json) applies to both apps on both architectures: fixed HIGH and CRITICAL CVEs produce an Actions warning, and CRITICAL secret findings block publication. Unfixed CVEs are excluded. Callers cannot override this policy. Scan infrastructure failures fail the job. Available SARIF is uploaded before applying the vulnerability gate, including when a scan fails.
+One [vulnerability policy](container-policy.json) applies to all applications on both architectures. Fixed HIGH and CRITICAL CVEs produce an Actions warning, and CRITICAL secret findings block publication. Unfixed CVEs are excluded. Callers cannot override this policy. Scan infrastructure failures fail the job. Available SARIF is uploaded before applying the vulnerability gate, including when a scan fails.
 
 Manual image runs default to candidate mode and only create `ci-<run>-<attempt>` tags; candidate versions come from each caller's version file. Production versions come from the matching stable source release tag, independently of the caller's version file. Candidate validation pulls both architectures and verifies tag-copy digest preservation. The signed index is promoted to its exact version, with architecture aliases retained. Only the current GitHub latest release updates `latest` and the minor-series alias. An existing version tag with different content is rejected.
 
@@ -146,7 +151,7 @@ See the [specialized-workflow audit](docs/workflow-audit.md) and [verification r
 
 ## Automatic image validation
 
-API and web use thin `container-check.yml` callers for stack-specific reusable checks. Relevant PR changes build on native amd64/arm64 runners and scan local image archives with the same CVE warning and secret policy as production. Web runs the same startup/config/routing smoke script used in publishing. Scan reports are retained as Actions artifacts on failure.
+API, MCP and web use thin `container-check.yml` callers for stack-specific reusable checks. Relevant PR changes build on native amd64/arm64 runners and scan local image archives with the same CVE warning and secret policy as production. Web runs the same startup/config/routing smoke script used in publishing. Scan reports are retained as Actions artifacts on failure.
 
 These checks use only contents/package read permissions, never registry writes, signing, release credentials or `pull_request_target`. PR caches have a separate prefix from release caches. Forks use their normal restricted token; private-package access remains subject to GitHub's package permissions. Full signing, registry handoff and tag promotion remain covered by trusted candidate/manual and genuine release runs.
 
