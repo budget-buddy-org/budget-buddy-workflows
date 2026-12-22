@@ -17,7 +17,7 @@ jobs:
       - id: target
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/rollout-consumers.mjs select
+        run: node scripts/library-release.mjs select
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.target.outputs.revision }}
