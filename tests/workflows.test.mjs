@@ -310,7 +310,7 @@ test('Java workflows forward the optional JDK major to setup-java', () => {
   assert.equal(gradle.runs.steps[0].with['java-version'], input);
 });
 
-test('Java setup selects the same major for Temurin and Gradle', t => {
+test('Java setup selects the requested Temurin major without Gradle properties', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'java-setup-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const [select, install] = load(readFileSync('.github/actions/setup-java/action.yml', 'utf8')).runs.steps;
@@ -320,7 +320,7 @@ test('Java setup selects the same major for Temurin and Gradle', t => {
     for (const file of ['output', 'env']) writeFileSync(join(cwd, file), '');
     execFileSync('bash', ['-ec', select.run], { cwd, env });
     assert.equal(readFileSync(join(cwd, 'output'), 'utf8'), `major=${expected}\n`);
-    assert.equal(readFileSync(join(cwd, 'env'), 'utf8'), `ORG_GRADLE_PROJECT_budgetBuddyJavaVersion=${expected}\n`);
+    assert.equal(readFileSync(join(cwd, 'env'), 'utf8'), '');
   }
   run('', '25');
   writeFileSync(join(cwd, '.java-version'), '21\n');

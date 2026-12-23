@@ -21,7 +21,7 @@ Each consumer pins all shared workflows and actions to one full release commit S
 
 ## Runtime policy
 
-- Java builds default to Temurin 25. Set the optional `java-version` input (for example `'26'`) on Java workflows and setup actions to override it. Use the same input for builds, image checks, publication and dependency submission. An existing `.java-version` (as in contracts) is used only when the input is omitted. Setup exports the selected major as the Gradle project property `budgetBuddyJavaVersion`. The Gradle Wrapper selects Gradle.
+- Java builds default to Temurin 25. Set the optional `java-version` input (for example `'26'`) on Java workflows and setup actions to override it. Use the same input for builds, image checks, publication and dependency submission. An existing `.java-version` (as in contracts) is used only when the input is omitted. Gradle uses the JDK selected by `setup-java` through `JAVA_HOME`. The Gradle Wrapper selects Gradle.
 - Web and contracts pin Node in `.node-version` and pnpm in `package.json` (`packageManager`). Use exact versions and regenerate the lockfile when pnpm changes.
 - Web keeps its Dockerfile's `ARG NODE_VERSION` default equal to `.node-version`. CI, native candidate builds and publication read the same project pins.
 
