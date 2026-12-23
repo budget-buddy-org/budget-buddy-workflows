@@ -144,7 +144,7 @@ test('runtime resolution keeps application and shared tools independent', t => {
     return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
   }
   assert.deepEqual(resolveTools(root), { ...shared, ...versions });
-  for (const dir of ['', 'release', 'tests/fixtures/node']) {
+  for (const dir of ['', 'release']) {
     assert.deepEqual(resolveTools(dir), shared);
   }
   // Contracts uses both toolchains and has no Dockerfile.

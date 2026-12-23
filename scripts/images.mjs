@@ -17,17 +17,6 @@ export function sourceRef(value) {
   if (!/^refs\/(?:heads|tags)\/[^\r\n]+$/.test(value ?? '')) throw new Error('Invalid source ref');
   return value;
 }
-export function validateLatestSource({ eventName, ref, defaultBranch, sourceSha: sha, eventSha, currentSha }) {
-  if (eventName !== 'push' || !defaultBranch || sourceRef(ref) !== `refs/heads/${defaultBranch}`) {
-    throw new Error('Latest publication requires a push to the repository default branch');
-  }
-  if (sourceSha(sha) !== sourceSha(eventSha)) {
-    throw new Error('Latest publication must use the exact pushed source commit');
-  }
-  if (currentSha && sourceSha(currentSha) !== sourceSha(sha)) {
-    throw new Error('A newer default-branch commit superseded this publication');
-  }
-}
 export function digest(value) {
   if (!/^sha256:[a-f0-9]{64}$/.test(value ?? '')) throw new Error('Invalid image digest');
   return value;
@@ -114,10 +103,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   switch (process.argv[2]) {
     case 'metadata': {
       if (!['true', 'false'].includes(env.PUBLISH_IMAGES)) throw new Error('Invalid publication mode');
-      if (!['true', 'false'].includes(env.PROMOTE_LATEST)) throw new Error('Invalid latest promotion mode');
       const publish = env.PUBLISH_IMAGES === 'true';
-      const promoteLatest = env.PROMOTE_LATEST === 'true';
-      if (publish && promoteLatest) throw new Error('Release publication and latest-only promotion are mutually exclusive');
       const v = metadataVersion({
         sourceRef: env.SOURCE_REF,
         versionFile: env.VERSION_FILE,
@@ -125,15 +111,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         publish,
       });
       const sha = sourceSha(execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
-      if (promoteLatest) {
-        validateLatestSource({
-          eventName: env.EVENT_NAME,
-          ref: env.EVENT_REF,
-          defaultBranch: env.DEFAULT_BRANCH,
-          sourceSha: sha,
-          eventSha: env.EVENT_SHA,
-        });
-      }
       if (publish) {
         const tag = (env.SOURCE_REF ?? '').replace(/^refs\/tags\//, '');
         execFileSync('git', ['fetch', '--no-tags', 'origin', `refs/tags/${tag}:refs/tags/${tag}`], { stdio: 'inherit' });
@@ -143,18 +120,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       emit({ image: image(env.GITHUB_REPOSITORY), version: v, 'source-sha': sha, 'source-ref': sourceRef(env.EVENT_REF) });
       break;
     }
-    case 'latest-promotion':
-      if (env.PUBLISH_IMAGES !== 'false') throw new Error('Latest-only promotion cannot use release publication mode');
-      if (!env.CURRENT_BRANCH_SHA) throw new Error('Unable to verify the current default-branch commit');
-      validateLatestSource({
-        eventName: env.EVENT_NAME,
-        ref: env.EVENT_REF,
-        defaultBranch: env.DEFAULT_BRANCH,
-        sourceSha: env.SOURCE_SHA,
-        eventSha: env.EVENT_SHA,
-        currentSha: env.CURRENT_BRANCH_SHA,
-      });
-      break;
     case 'record': {
       const record = { image: image(env.GITHUB_REPOSITORY), version: version(env.IMAGE_VERSION), sourceSha: sourceSha(env.SOURCE_SHA), sourceRef: sourceRef(env.SOURCE_REF), platform: platform(env.IMAGE_PLATFORM), digest: digest(env.IMAGE_DIGEST) };
       const directory = join(env.RUNNER_TEMP, 'image-records');

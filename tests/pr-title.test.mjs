@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -21,5 +21,14 @@ test('title validation needs no consumer checkout and treats untrusted text as d
       });
       assert.equal(result.status === 0 ? 0 : 1, expected, result.stderr + result.stdout);
     }
+    assert.equal(existsSync(join(cwd, 'injected')), false);
   } finally { rmSync(cwd, { recursive: true }); }
+});
+
+test('title validator refuses events outside pull requests', () => {
+  const result = spawnSync(process.execPath, [resolve('release/pr-title.mjs')], {
+    env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request_target' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /requires a pull_request event/);
 });

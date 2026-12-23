@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # Preserve the existing required-check name during migration.
+  # Required check name in all four consumers.
   commitlint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
