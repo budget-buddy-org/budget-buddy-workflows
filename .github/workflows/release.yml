@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       profile:
-        description: Managed release profile (application, gradle-app, web-app, contracts); empty preserves legacy consumer configuration
+        description: Choose application or contracts, or omit for repository-managed releases
         type: string
         default: ''
       dry-run:
@@ -44,11 +44,11 @@ jobs:
           ref: ${{ github.sha }}
           token: ${{ steps.app-token.outputs.token }}
       - uses: $/.github/actions/setup-java
-        if: inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'gradle-app'
+        if: inputs.profile == '' || inputs.profile == 'contracts'
       - uses: $/.github/actions/setup-node
-        if: inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'web-app'
+        if: inputs.profile == '' || inputs.profile == 'contracts'
       - name: Repository release checks
-        if: inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'web-app'
+        if: inputs.profile == '' || inputs.profile == 'contracts'
         run: pnpm run --if-present release:verify
       - name: Managed release
         if: inputs.profile != ''

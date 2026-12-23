@@ -160,37 +160,14 @@ For branch protection, require `policy / policy` in all four repositories. Image
 
 ## Managed release profiles
 
-The optional `profile` input on `release.yml` selects centrally managed
-configuration. `application` publishes `v<version>` tags and GitHub release
-notes without changing consumer source files. Both API and web select this profile.
-The `contracts` profile retains its package preparation steps. The deprecated
-`gradle-app` and `web-app` profiles remain available for rollback through the
-first successful production web release and tagged image publication on
-`application`. Once that evidence is in the [verification record](docs/verification.md),
-verify both callers still select `application`, then remove the two profiles,
-their setup branches and their compatibility test cases together. Omitting
-the profile retains the existing consumer runner during migration. The managed
-action installs `release/pnpm-lock.yaml` with lifecycle scripts disabled and
-resolves plugins from that installation.
+Choose a `profile` in `release.yml`.
 
-Application releases remain limited to pushes to `main`. Manual
-`workflow_dispatch` previews run against the dispatched ref without publishing.
-Contracts preserves its version files and changelog and regenerates and commits
-Swift sources for tagged SPM consumers.
+- `application` publishes a `v<version>` tag and GitHub release notes for API, MCP and web. It leaves the source tree unchanged. Production images take their version from the tag.
+- `contracts` also prepares the package version, changelog, OpenAPI spec and generated Swift sources for SPM consumers.
 
-Rollout order:
-1. Validate this library revision and publish its release.
-2. Pin a consumer to that revision and select its profile.
-3. Preview the release, then verify a real release and downstream publication.
-4. Remove that consumer's release configs, presets, and release dependencies.
-5. Migrate commitlint separately after configuring required PR-title checks and
-   squash merges. Update consumer policy before removing the API Node manifest.
+For v4, replace `gradle-app` or `web-app` with `application` before updating the workflow pin. See the [migration record](docs/verification.md#application-release-profiles). Omit `profile` only for repositories that run their own semantic-release configuration.
 
-Keep source generation and application build dependencies in the consumer.
-Legacy profiles and contracts retain their existing Java/Node setup and release
-preparation; `application` uses only the library's locked release tooling.
-Removing tracked version files or changelogs is a separate migration because
-image metadata, web version reporting, and contracts publishing consume them.
+Managed releases use the locked tools in `release/` with install scripts disabled. Only pushes to `main` can publish. Manual previews set `dry-run: true` and use the dispatched ref.
 
 Run `pnpm --dir release install --frozen-lockfile --ignore-scripts` before
 `node --test tests/*.test.mjs`. Local tests cover plugin resolution and profile
