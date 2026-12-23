@@ -1,5 +1,5 @@
 name: Set up Budget Buddy Java
-description: Install the project JDK and select the matching Gradle toolchain
+description: Install the project JDK for Java and Gradle
 inputs:
   java-version:
     description: Optional JDK major override
@@ -22,7 +22,6 @@ runs:
           exit 1
         fi
         echo "major=$JAVA_MAJOR" >> "$GITHUB_OUTPUT"
-        echo "ORG_GRADLE_PROJECT_budgetBuddyJavaVersion=$JAVA_MAJOR" >> "$GITHUB_ENV"
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: ${{ steps.jdk.outputs.major }}
