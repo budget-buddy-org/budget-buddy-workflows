@@ -28,16 +28,16 @@ test('release and dependency write privileges cannot run automatically for PRs',
   assert.equal(submit({ event_name: 'push', ref: 'refs/heads/main' }), true);
 });
 
-test('application profile uses shared tooling while preserving legacy setup and previews', () => {
+test('only contracts and repository-managed releases need project setup', () => {
   const release = workflow('release');
   assert.equal(release.on.workflow_call.inputs.profile.default, '');
   const steps = release.jobs.release.steps;
   assert.equal(steps.find(step => step.uses === '$/.github/actions/setup-java').if,
-    "inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'gradle-app'");
+    "inputs.profile == '' || inputs.profile == 'contracts'");
   assert.equal(steps.find(step => step.uses === '$/.github/actions/setup-node').if,
-    "inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'web-app'");
+    "inputs.profile == '' || inputs.profile == 'contracts'");
   assert.equal(steps.find(step => step.name === 'Repository release checks').if,
-    "inputs.profile == '' || inputs.profile == 'contracts' || inputs.profile == 'web-app'");
+    "inputs.profile == '' || inputs.profile == 'contracts'");
   assert.equal(steps.find(step => step.name === 'Managed release').with.profile, '${{ inputs.profile }}');
   assert.equal(steps.find(step => step.name === 'Managed release').with['dry-run'], '${{ inputs.dry-run }}');
   assert.equal(steps.find(step => step.name === 'Release or preview').if, "inputs.profile == ''");

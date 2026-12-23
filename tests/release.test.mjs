@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { configuration, configurePreview } from '../release/run.mjs';
 import { isAbsolute } from 'node:path';
 
+const profiles = ['application', 'contracts'];
+
 test('managed profiles resolve plugins from the locked tooling installation', async () => {
-  for (const profile of ['application', 'gradle-app', 'web-app', 'contracts']) {
+  for (const profile of profiles) {
     const config = await configuration(profile);
     assert.deepEqual(config.branches, ['main']);
     for (const [plugin] of config.plugins) assert.ok(isAbsolute(plugin));
@@ -12,7 +14,9 @@ test('managed profiles resolve plugins from the locked tooling installation', as
     const preset = await import(notes.config);
     assert.equal(typeof preset.default, 'function');
   }
-  await assert.rejects(configuration('../arbitrary'), /Unknown release profile/);
+  for (const profile of ['gradle-app', 'web-app', '../arbitrary']) {
+    await assert.rejects(configuration(profile), /Unknown release profile/);
+  }
 });
 
 test('contracts preserve generated Swift and spec changes in the release commit', async () => {
@@ -30,7 +34,7 @@ test('release analysis works without consumer dependencies and preserves version
   const { join } = await import('node:path');
   const cwd = mkdtempSync(join(tmpdir(), 'managed-release-'));
   try {
-    for (const profile of ['application', 'gradle-app', 'web-app', 'contracts']) {
+    for (const profile of profiles) {
       const config = await configuration(profile);
       const [module, options] = config.plugins.find(([path]) => path.includes('commit-analyzer'));
       const { analyzeCommits } = await import(module);
@@ -76,7 +80,7 @@ test('application preview runs on the dispatched ref without changing normal rel
 });
 
 test('managed release notes render with each profile and the locked preset', async () => {
-  for (const profile of ['application', 'gradle-app', 'web-app', 'contracts']) {
+  for (const profile of profiles) {
     const config = await configuration(profile);
     const [module, options] = config.plugins.find(([path]) => path.includes('release-notes-generator'));
     const { generateNotes } = await import(module);

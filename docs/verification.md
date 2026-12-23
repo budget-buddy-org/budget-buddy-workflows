@@ -28,10 +28,12 @@ Contracts callers must provide their own validation job before advancing past [l
 
 ### Application release profiles
 
-API and web switched to `profile: application` in [API #254](https://github.com/budget-buddy-org/budget-buddy-api/pull/254) and [web #211](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/211). Both use the central release configuration. Manual dispatch with `dry-run-release=true` exercises release preview on the selected ref. See the [API preview](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/45241537021) and [web preview](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/45241539209).
+Version 4 removes `gradle-app` and `web-app`. Switch to `profile: application` before updating the pin. The release tag supplies the image version. MCP already uses `application`, and the `contracts` profile is unchanged.
 
-- API published [release v1.18.0](https://github.com/budget-buddy-org/budget-buddy-api/releases/tag/v1.18.0) and [the tagged image](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/45197044322).
-- Web passed [candidate image verification](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/44298186684). Record the first genuine post-migration release and its successful tagged image publication here before retiring the compatibility profiles. [Tracking issue #19](https://github.com/budget-buddy-org/budget-buddy-workflows/issues/19)
+| Migration | Manual preview | GitHub release | Tagged image |
+| --- | --- | --- | --- |
+| [API #254](https://github.com/budget-buddy-org/budget-buddy-api/pull/254) | [Passed](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/51275821511) | [v1.18.0](https://github.com/budget-buddy-org/budget-buddy-api/releases/tag/v1.18.0) | [Published](https://github.com/budget-buddy-org/budget-buddy-api/actions/runs/45197044322) |
+| [Web #211](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/211), [#239](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/239) | [Passed](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/51276732798) | [v4.19.3](https://github.com/budget-buddy-org/budget-buddy-web-app/releases/tag/v4.19.3) | [Published](https://github.com/budget-buddy-org/budget-buddy-web-app/actions/runs/51278085806) |
 
 ## Historical verification — 2026-12-22
 
