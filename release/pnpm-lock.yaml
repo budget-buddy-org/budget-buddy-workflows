@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@semantic-release/release-notes-generator@14.1.1>conventional-changelog-writer': 9.3.0
-
 importers:
 
   .:
@@ -44,6 +41,10 @@ importers:
       semantic-release:
         specifier: 26.0.2
         version: 26.0.2(supports-color@7.2.0)
+    devDependencies:
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
 
 packages:
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRecords, scanFindings, validateIndex, versionFrom, metadataVersion, immutableImage, promotionTags, validateLatestSource } from '../scripts/images.mjs';
+import { validateRecords, scanFindings, validateIndex, versionFrom, metadataVersion, immutableImage, promotionTags } from '../scripts/images.mjs';
 import { signingIdentity } from '../scripts/signing-identity.mjs';
 
 const repo = 'budget-buddy-org/budget-buddy-web-app';
@@ -67,7 +67,7 @@ test('signature verification binds the reusable signer identity and the caller r
   const claims = { iss: 'https://token.actions.githubusercontent.com', aud: 'sigstore', repository: repo, job_workflow_ref: 'budget-buddy-org/budget-buddy-workflows/.github/workflows/publish-image.yml@' + sha };
   assert.equal(signingIdentity(claims, repo), 'https://github.com/' + claims.job_workflow_ref);
   const legacyClaims = { ...claims, job_workflow_ref: 'budget-buddy-org/ci-workflows/.github/workflows/publish-image.yml@' + sha };
-  assert.equal(signingIdentity(legacyClaims, repo), 'https://github.com/' + legacyClaims.job_workflow_ref);
+  assert.throws(() => signingIdentity(legacyClaims, repo));
   assert.throws(() => signingIdentity(claims, 'other/repository'));
   assert.throws(() => signingIdentity({ ...claims, job_workflow_ref: 'budget-buddy-org/other-workflows/.github/workflows/publish-image.yml@' + sha }, repo));
   assert.throws(() => signingIdentity({ ...claims, iss: 'https://untrusted.example' }, repo));
@@ -78,27 +78,4 @@ test('promotion is immutable, retries are idempotent, and old releases cannot ro
   assert.equal(promotionTags(repo, '1.2.3', 'v1.2.3', digest, digest).length, 3);
   assert.deepEqual(promotionTags(repo, '1.2.3', 'v1.3.0', digest, digest), ['ghcr.io/' + repo + ':1.2.3']);
   assert.throws(() => promotionTags(repo, '1.2.3', 'v1.2.3', 'sha256:' + 'c'.repeat(64), digest));
-});
-test('latest metadata is restricted to the exact default-branch push commit', () => {
-  const context = {
-    eventName: 'push',
-    ref: 'refs/heads/main',
-    defaultBranch: 'main',
-    sourceSha: sha,
-    eventSha: sha,
-    currentSha: sha,
-    currentSha: sha,
-  };
-  assert.equal(validateLatestSource(context), undefined);
-  for (const change of [
-    { eventName: 'pull_request' },
-    { eventName: 'push', ref: 'refs/heads/feature' },
-    { eventName: 'push', ref: 'refs/tags/v1.2.3' },
-    { eventName: 'push', defaultBranch: 'trunk' },
-    { eventName: 'push', eventSha: 'c'.repeat(40) },
-    { eventName: 'push', currentSha: 'c'.repeat(40) },
-    { eventName: 'push', currentSha: 'c'.repeat(40) },
-  ]) {
-    assert.throws(() => validateLatestSource({ ...context, ...change }));
-  }
 });

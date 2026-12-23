@@ -14,7 +14,7 @@ test('managed profiles resolve plugins from the locked tooling installation', as
     const preset = await import(notes.config);
     assert.equal(typeof preset.default, 'function');
   }
-  for (const profile of ['gradle-app', 'web-app', '../arbitrary']) {
+  for (const profile of [undefined, '', 'gradle-app', 'web-app', '../arbitrary']) {
     await assert.rejects(configuration(profile), /Unknown release profile/);
   }
 });

@@ -8,6 +8,7 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | --- | --- | --- |
 | `setup-node` action | Library tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
 | `setup-java`, `setup-gradle` actions | API, MCP, contracts | Project JDK and Gradle setup/cache policy |
+| `consumer-policy.yml` | API, MCP, contracts, web | Check workflow pins and project runtime versions |
 | `pr-title.yml` | API, MCP, contracts, web | Validate the squash commit title |
 | `gradle-ci.yml` | API, MCP server | Build/unit/integration tests, Sonar analysis, JAR artifact |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
@@ -26,32 +27,34 @@ Each application owns its build runtimes. Update them in the application reposit
 - Web and contracts pin Node in `.node-version` and pnpm in `package.json` (`packageManager`). Use exact versions and regenerate the lockfile when pnpm changes.
 - Web keeps its Dockerfile's `ARG NODE_VERSION` default equal to `.node-version`. CI, native candidate builds and publication read the same project pins.
 
-[Shared tool versions](runtime-versions.json) select Node and pnpm for release tooling and fixtures, plus Trivy and Cosign for all images. The scheduled updater only changes this file.
+[Shared tool versions](runtime-versions.json) select Node and pnpm for shared tooling and tests, plus Trivy and Cosign for all images. The scheduled updater only changes this file.
 
-The Node action installs dependencies with a frozen lockfile and configures the organization package registry. Build/release jobs allow lifecycle scripts; tooling-only commitlint jobs pass `ignore-scripts: 'true'`.
+The Node action installs dependencies with a frozen lockfile and configures the organization package registry. Application installs allow lifecycle scripts. Shared tooling disables them.
 
 The scheduled updater checks stable upstream releases and opens a PR using the repository-scoped release App. It requires `RELEASE_BOT_ID` and `RELEASE_BOT_PRIVATE_KEY`. Its normal `GITHUB_TOKEN` remains read-only, and workflow review approval stays disabled. The App token has only contents/PR write access for this repository. App-created PRs start validation normally.
 
-## Caller example
+## Required checks
 
-Use the full commit SHA of a [published library release](https://github.com/budget-buddy-org/budget-buddy-workflows/releases) in place of `COMMIT_SHA`. Keep the same pin in every shared workflow and action reference in that repository. The version comment is for readers.
+Use the same `ci-policy.yml` in all four repositories. Replace `COMMIT_SHA` with the full commit of a [published library release](https://github.com/budget-buddy-org/budget-buddy-workflows/releases).
 
 ```yaml
-name: PR title
+name: CI policy
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
 permissions:
   contents: read
-  packages: read
 jobs:
+  policy:
+    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/consumer-policy.yml@COMMIT_SHA
+
   commitlint:
-    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/pr-title.yml@COMMIT_SHA # v3.0.0
+    uses: budget-buddy-org/budget-buddy-workflows/.github/workflows/pr-title.yml@COMMIT_SHA
 ```
 
-The shared PR title check uses the library's locked commitlint installation. Dependabot titles are exempt.
-
-Release callers pass the two App secrets explicitly and depend on successful validation. Normal publication runs only for a main push. An explicitly requested manual dry run checks the candidate ref and overrides the branch allowlist only for `--dry-run`. Repository release plugins and optional `release:verify` scripts define domain-specific preparation.
+Require `policy / policy` and `commitlint / commitlint` on PRs. Keep both jobs independent of path filters. The title check runs only on PR events and validates the squash subject without checking out consumer code. Use `!` in the title for breaking changes.
 
 ## Image publication
 
@@ -76,8 +79,6 @@ One [vulnerability policy](container-policy.json) applies to all applications on
 
 Manual image runs default to candidate mode and only create `ci-<run>-<attempt>` tags; candidate versions come from each caller's version file. Production versions come from the matching stable source release tag, independently of the caller's version file. Candidate validation pulls both architectures and verifies tag-copy digest preservation. The signed index is promoted to its exact version, with architecture aliases retained. Only the current GitHub latest release updates `latest` and the minor-series alias. An existing version tag with different content is rejected.
 
-Trusted callers may opt into latest-only publication on a default-branch push. Both the metadata action and publisher require a push to the event repository's default branch and the exact event commit SHA; pull requests, tag pushes, other branches, release mode, and manual latest requests are rejected. Before promotion, the publisher also confirms the pushed SHA is still the branch tip, preventing delayed runs from rolling `latest` backward. The caller supplies its real version-file value (no synthetic release version), and the shared publisher promotes only the digest that passed both platform scans, index validation, signing, and signature verification. Existing release-tag validation and manual candidate behavior are unchanged.
-
 Retry a failed publication job with its original digest artifacts. This preserves image content and supports idempotent tag promotion. Rebuilding an already published version with different content requires a new release version.
 
 ## Signing identity
@@ -88,7 +89,7 @@ Fulcio uses the reusable publisher's `job_workflow_ref` as the [certificate iden
 https://github.com/budget-buddy-org/budget-buddy-workflows/.github/workflows/publish-image.yml@SHARED_COMMIT_SHA
 ```
 
-Verification checks the exact signer identity, `https://token.actions.githubusercontent.com` issuer, and the caller repository. Deployment policies should bind the caller and intended release context as well as the shared signer. The deployment repository currently has no signing-identity allowlist to migrate.
+Verification checks the exact signer identity, `https://token.actions.githubusercontent.com` issuer, and the caller repository. Deployment policies should bind the caller and intended release context as well as the shared signer.
 
 ## Library releases
 
@@ -107,10 +108,10 @@ git fetch origin main --tags
 sha=$(node scripts/library-release.mjs candidate) && echo "$sha"
 ```
 
-The preflight requires repository access to read release settings, enabled immutability and successful push validation of the exact main commit. After reviewing the SHA, publish the signed tag and release using GitHub CLI. Replace the example version and supply the reviewed notes.
+The preflight requires repository access to read release settings, enabled immutability and successful push validation of the exact main commit. After reviewing the SHA, publish the signed tag and release using GitHub CLI. Set `RELEASE_TAG` to an unused version and supply the reviewed notes.
 
 ```sh
-tag=v3.0.0
+tag="${RELEASE_TAG:?Set RELEASE_TAG to the reviewed version}"
 git tag -s "$tag" "${sha:?Run the candidate check first}" -m "Shared workflows $tag" &&
   git push origin "refs/tags/$tag" &&
   gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file release-notes.md
@@ -128,12 +129,10 @@ The weekly read-only `Audit consumer alignment` job checks all four default bran
 
 Treat changes to required inputs/secrets, outputs, check names, artifact formats, or release/security policy as breaking interface changes. Publish the library commit first, migrate callers in explicit PRs, run their real jobs and previews, then merge consumers. Compatible fixes still require library regression checks and relevant consumer validation. Credentials remain explicit and scoped to the caller.
 
-Nested checks include `ci / ci`, `validate / validate`, and `commitlint / commitlint`. Review branch rules when migrating check names. Caller and called workflows use distinct concurrency groups; release and image publication serialize without canceling an in-flight release.
-
 ## Validation
 
 ```sh
-pnpm --dir tests/fixtures/node install --frozen-lockfile --ignore-scripts
+pnpm --dir release install --frozen-lockfile --ignore-scripts
 node --test tests/*.test.mjs
 ```
 
@@ -147,7 +146,7 @@ gh workflow run validate.yml --ref BRANCH --field containers=true
 
 It builds and pulls both architectures, reports scans, verifies the reusable signer and digest-preserving tag copy, and checks that scanning an intentionally old image succeeds with reported vulnerabilities. Deliberate vulnerable-fixture SARIF is not published to the Security tab. Privileged fixture jobs do not run on PR events.
 
-See the [specialized-workflow audit](docs/workflow-audit.md) and [verification record](docs/verification.md).
+See the [migration and verification record](docs/verification.md).
 
 ## Automatic image validation
 
@@ -155,39 +154,16 @@ API, MCP and web use thin `container-check.yml` callers for stack-specific reusa
 
 These checks use only contents/package read permissions, never registry writes, signing, release credentials or `pull_request_target`. PR caches have a separate prefix from release caches. Forks use their normal restricted token; private-package access remains subject to GitHub's package permissions. Full signing, registry handoff and tag promotion remain covered by trusted candidate/manual and genuine release runs.
 
-For branch protection, require `policy / policy` in all four repositories. Image matrix checks are path-filtered and should not be required globally on unrelated PRs.
-
+Keep path-filtered image matrix checks optional on unrelated PRs.
 
 ## Managed release profiles
 
-Choose a `profile` in `release.yml`.
+Call `release.yml` after validation, pass `RELEASE_BOT_ID` and `RELEASE_BOT_PRIVATE_KEY` explicitly and select a required `profile`.
 
 - `application` publishes a `v<version>` tag and GitHub release notes for API, MCP and web. It leaves the source tree unchanged. Production images take their version from the tag.
 - `contracts` also prepares the package version, changelog, OpenAPI spec and generated Swift sources for SPM consumers.
 
-For v4, replace `gradle-app` or `web-app` with `application` before updating the workflow pin. See the [migration record](docs/verification.md#application-release-profiles). Omit `profile` only for repositories that run their own semantic-release configuration.
-
 Managed releases use the locked tools in `release/` with install scripts disabled. Only pushes to `main` can publish. Manual previews set `dry-run: true` and use the dispatched ref.
-
-Run `pnpm --dir release install --frozen-lockfile --ignore-scripts` before
-`node --test tests/*.test.mjs`. Local tests cover plugin resolution and profile
-invariants; GitHub release previews and actual publication remain rollout gates.
-
-## PR-title-only consumers
-
-Call `pr-title.yml` on PR opened, synchronize, reopened, and edited events.
-It uses the library's locked validator without checking out consumer code or
-installing consumer dependencies. The job retains the `commitlint` identifier
-for required-check compatibility. Push/manual events skip this PR-only job;
-build jobs must not depend on it.
-
-Before removing local hooks, require this check and configure squash-only merges
-with the PR title as the squash subject. Use `!` in the title for breaking
-changes so the signal survives squash merging. Ordinary branch commits are free
-form. The legacy commitlint workflow remains available during migration.
-
-Managed Gradle releases and consumer policy support Gradle projects without a
-`package.json` or pnpm lockfile.
 
 ## Gradle SonarQube Cloud analysis
 

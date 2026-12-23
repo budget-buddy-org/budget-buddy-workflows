@@ -16,7 +16,7 @@ export function nodeVersions(root) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const versions = JSON.parse(readFileSync(new URL('../runtime-versions.json', import.meta.url), 'utf8'));
   const root = process.env.PROJECT_DIRECTORY;
-  // Release tooling, test fixtures and Gradle-only projects use library tools.
+  // Release tooling and Gradle-only projects use library tools.
   if (root && existsSync(join(root, '.node-version'))) Object.assign(versions, nodeVersions(root));
   for (const [name, value] of Object.entries(versions)) {
     if (!exact.test(value)) throw new Error('Invalid ' + name + ' version');

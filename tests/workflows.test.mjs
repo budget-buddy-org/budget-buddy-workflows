@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
 
-const require = createRequire(resolve('tests/fixtures/node/package.json'));
+const require = createRequire(resolve('release/package.json'));
 const { load } = require('js-yaml');
 const workflow = name => load(readFileSync(`.github/workflows/${name}.yml`, 'utf8'));
 
@@ -28,19 +28,17 @@ test('release and dependency write privileges cannot run automatically for PRs',
   assert.equal(submit({ event_name: 'push', ref: 'refs/heads/main' }), true);
 });
 
-test('only contracts and repository-managed releases need project setup', () => {
+test('release requires a profile and sets up project tools only for contracts', () => {
   const release = workflow('release');
-  assert.equal(release.on.workflow_call.inputs.profile.default, '');
+  assert.equal(release.on.workflow_call.inputs.profile.required, true);
   const steps = release.jobs.release.steps;
   assert.equal(steps.find(step => step.uses === '$/.github/actions/setup-java').if,
-    "inputs.profile == '' || inputs.profile == 'contracts'");
+    "inputs.profile == 'contracts'");
   assert.equal(steps.find(step => step.uses === '$/.github/actions/setup-node').if,
-    "inputs.profile == '' || inputs.profile == 'contracts'");
-  assert.equal(steps.find(step => step.name === 'Repository release checks').if,
-    "inputs.profile == '' || inputs.profile == 'contracts'");
+    "inputs.profile == 'contracts'");
   assert.equal(steps.find(step => step.name === 'Managed release').with.profile, '${{ inputs.profile }}');
   assert.equal(steps.find(step => step.name === 'Managed release').with['dry-run'], '${{ inputs.dry-run }}');
-  assert.equal(steps.find(step => step.name === 'Release or preview').if, "inputs.profile == ''");
+  assert.equal(steps.find(step => step.name === 'Managed release').if, undefined);
 
   const action = load(readFileSync('.github/actions/release/action.yml', 'utf8'));
   assert.match(action.inputs.profile.description, /application/);
@@ -51,9 +49,21 @@ test('only contracts and repository-managed releases need project setup', () => 
   assert.equal(run.env.PROJECT_PATH, '${{ steps.project.outputs.path }}');
 });
 
+test('required PR checks keep their job IDs and read-only permissions', () => {
+  for (const [file, id] of [['consumer-policy', 'policy'], ['pr-title', 'commitlint']]) {
+    const check = workflow(file);
+    assert.deepEqual(Object.keys(check.jobs), [id]);
+    assert.equal(check.jobs[id].name, undefined);
+    assert.deepEqual(check.permissions, { contents: 'read' });
+    assert.equal(check.jobs[id].permissions, undefined);
+  }
+  assert.equal(workflow('pr-title').jobs.commitlint.if, "github.event_name == 'pull_request'");
+  assert.equal(workflow('consumer-policy').jobs.policy.if, undefined);
+});
+
 test('PR validation stays read-only and runtime updates are trusted-event-only', () => {
   assert.deepEqual(workflow('validate').on.pull_request.types, ['opened', 'synchronize', 'reopened', 'edited']);
-  for (const name of ['validate', 'commitlint', 'web-ci', 'gradle-ci']) {
+  for (const name of ['validate', 'web-ci', 'gradle-ci']) {
     assert.deepEqual(workflow(name).permissions, { contents: 'read', packages: 'read' });
     assert.equal(workflow(name).on.pull_request_target, undefined);
   }
@@ -93,31 +103,16 @@ test('all third-party action dependencies are immutable commits', () => {
   assert.match(upload.uses, /^github\/codeql-action\/upload-sarif@[a-f0-9]{40}$/);
 });
 
-test('container publication allows latest only for the exact default-branch push', () => {
+test('only published releases and manual runs can scan and publish images', () => {
   const publish = workflow('publish-image');
   for (const job of Object.values(publish.jobs)) {
-    const allowed = new Function('github', 'inputs', `return (${job.if});`);
-    const defaultPush = {
-      event_name: 'push',
-      ref: 'refs/heads/main',
-      ref_type: 'branch',
-      ref_name: 'main',
-      sha: 'a'.repeat(40),
-      event: { repository: { default_branch: 'main' } },
-    };
-    for (const event of ['pull_request', 'pull_request_target', 'issue_comment']) {
-      assert.equal(allowed({ ...defaultPush, event_name: event }, { 'promote-latest': true, publish: false, 'source-sha': defaultPush.sha }), false);
+    const allowed = new Function('github', `return (${job.if});`);
+    for (const event_name of ['push', 'pull_request', 'pull_request_target', 'issue_comment']) {
+      assert.equal(allowed({ event_name }), false);
     }
-    assert.equal(allowed(defaultPush, { 'promote-latest': true, publish: false, 'source-sha': defaultPush.sha }), true);
-    assert.equal(allowed(defaultPush, { 'promote-latest': true, publish: false, 'source-sha': 'b'.repeat(40) }), false);
-    assert.equal(allowed({ ...defaultPush, ref: 'refs/heads/feature', ref_name: 'feature' }, { 'promote-latest': true, publish: false, 'source-sha': defaultPush.sha }), false);
-    assert.equal(allowed({ ...defaultPush, event: { repository: { default_branch: 'trunk' } } }, { 'promote-latest': true, publish: false, 'source-sha': defaultPush.sha }), false);
-    assert.equal(allowed(defaultPush, { 'promote-latest': true, publish: true, 'source-sha': defaultPush.sha }), false);
-    assert.equal(allowed({ event_name: 'release', event: { action: 'published' } }, { 'promote-latest': false }), true);
-    assert.equal(allowed({ event_name: 'release', event: { action: 'created' } }, { 'promote-latest': false }), false);
-    assert.equal(allowed({ event_name: 'release', event: { action: 'published' } }, { 'promote-latest': true }), false);
-    assert.equal(allowed({ event_name: 'workflow_dispatch' }, { 'promote-latest': false }), true);
-    assert.equal(allowed({ event_name: 'workflow_dispatch' }, { 'promote-latest': true }), false);
+    assert.equal(allowed({ event_name: 'release', event: { action: 'published' } }), true);
+    assert.equal(allowed({ event_name: 'release', event: { action: 'created' } }), false);
+    assert.equal(allowed({ event_name: 'workflow_dispatch' }), true);
   }
   assert.deepEqual(publish.jobs.publish.permissions, { contents: 'read', packages: 'write', 'id-token': 'write' });
   const action = load(readFileSync('.github/actions/publish-image/action.yml', 'utf8'));
@@ -126,11 +121,9 @@ test('container publication allows latest only for the exact default-branch push
   const promote = steps.findIndex(step => step.name?.startsWith('Promote production'));
   assert.ok(sign >= 0 && sign < promote, 'promotion must follow successful signature verification');
   assert.equal(steps[promote].if, "inputs.publish == 'true'");
-  const latest = steps.find(step => step.name?.startsWith('Promote latest'));
-  assert.equal(latest.if, "inputs.promote-latest == 'true'");
-  assert.ok(steps.indexOf(latest) > sign, 'latest promotion must follow successful signature verification');
-  assert.ok(latest.run.indexOf('gh api') < latest.run.indexOf('docker buildx imagetools create'));
-  assert.equal(latest.env.GH_TOKEN, '${{ github.token }}');
+  const candidate = steps.findIndex(step => step.name?.startsWith('Verify candidate'));
+  assert.ok(candidate > sign);
+  assert.equal(steps[candidate].if, "inputs.publish != 'true'");
   assert.deepEqual(Object.keys(workflow('container-smoke').on).sort(), ['workflow_call', 'workflow_dispatch']);
   for (const job of Object.values(workflow('container-smoke').jobs)) {
     assert.equal(job.if, "github.event_name == 'workflow_dispatch'");

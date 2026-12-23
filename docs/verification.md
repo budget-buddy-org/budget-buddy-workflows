@@ -8,6 +8,14 @@ After the rollout PRs merge, dispatch the alignment audit. For a breaking interf
 
 ## Interface changes
 
+### Version 5 cleanup
+
+Use `pr-title.yml` in the `commitlint` job. The old commit-history workflow and action are retired. Pass `profile: application` or `profile: contracts` to `release.yml` and run project checks before calling it.
+
+Use `build-image.yml` on published releases or manual dispatch. Default-branch pushes no longer promote `latest` directly. Only the current release updates that alias. Signing requires the canonical `budget-buddy-workflows` publisher.
+
+All four consumers already use these interfaces. Their [v4 alignment audit](https://github.com/budget-buddy-org/budget-buddy-workflows/actions/runs/51282100629) covers [MCP #10](https://github.com/budget-buddy-org/budget-buddy-mcp-server/pull/10), [API #278](https://github.com/budget-buddy-org/budget-buddy-api/pull/278), [web #240](https://github.com/budget-buddy-org/budget-buddy-web-app/pull/240) and [contracts #188](https://github.com/budget-buddy-org/budget-buddy-contracts/pull/188). For v5, update the pins together within each repository and rerun the release preview before merging.
+
 ### Application-owned runtimes
 
 Before adopting this interface, add the runtime files alongside the workflow pins. Earlier library revisions keep their existing behavior.

@@ -6,11 +6,8 @@ export function signingIdentity(claims, repository) {
   if (claims.iss !== 'https://token.actions.githubusercontent.com' || claims.aud !== 'sigstore' || claims.repository !== repository) {
     throw new Error('Unexpected signing token issuer, audience, or caller');
   }
-  const prefixes = [
-    'budget-buddy-org/budget-buddy-workflows/.github/workflows/publish-image.yml@',
-    'budget-buddy-org/ci-workflows/.github/workflows/publish-image.yml@',
-  ];
-  if (!prefixes.some(prefix => claims.job_workflow_ref?.startsWith(prefix)) || !/^[A-Za-z0-9._/-]+@[A-Za-z0-9._/-]+$/.test(claims.job_workflow_ref)) {
+  const prefix = 'budget-buddy-org/budget-buddy-workflows/.github/workflows/publish-image.yml@';
+  if (!claims.job_workflow_ref?.startsWith(prefix) || !/^[A-Za-z0-9._/-]+$/.test(claims.job_workflow_ref.slice(prefix.length))) {
     throw new Error('Unexpected signing workflow identity');
   }
   return `https://github.com/${claims.job_workflow_ref}`;

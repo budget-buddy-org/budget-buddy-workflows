@@ -14,14 +14,13 @@ jobs:
       source-sha: ${{ steps.metadata.outputs.source-sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cp tests/fixtures/node/package.json package.json
+      - run: echo '{"version":"1.0.0"}' > package.json
       - uses: $/.github/actions/image-metadata
         id: metadata
         with:
           version-file: package.json
           ref: ${{ github.ref_name }}
           publish: 'false'
-        # The fixture metadata is copied only into this job's workspace.
   build:
     if: github.event_name == 'workflow_dispatch'
     needs: prepare
