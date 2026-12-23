@@ -2,6 +2,9 @@ name: Build and publish application image
 on:
   workflow_call:
     inputs:
+      java-version:
+        description: JDK major for Java builds (defaults to the project file when present, otherwise 25)
+        type: string
       builder:
         description: gradle for Spring Boot buildpacks or web for the application Dockerfile
         type: string
@@ -70,6 +73,8 @@ jobs:
       - uses: $/.github/actions/setup-container
       - uses: $/.github/actions/setup-gradle
         if: inputs.builder == 'gradle'
+        with:
+          java-version: ${{ inputs.java-version }}
       - name: Build and push a Spring Boot image
         if: inputs.builder == 'gradle'
         id: gradle

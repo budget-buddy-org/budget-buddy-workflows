@@ -8,6 +8,14 @@ After the rollout PRs merge, dispatch the alignment audit. For a breaking interf
 
 ## Interface changes
 
+### Optional Java version input
+
+The shared Java setup defaults to 25 and accepts a `java-version` override.
+Existing file-based consumers keep their JDK until they remove the file.
+Upgrade all pins in each service together before removing `.java-version` and
+its path filters. Verify the default and override with the workflow regression
+suite and run the Gradle and image checks on the migrated services.
+
 ### Version 5 cleanup
 
 Use `pr-title.yml` in the `commitlint` job. The old commit-history workflow and action are retired. Pass `profile: application` or `profile: contracts` to `release.yml` and run project checks before calling it.

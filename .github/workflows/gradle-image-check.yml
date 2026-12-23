@@ -1,6 +1,10 @@
 name: Validate Gradle container
 on:
   workflow_call:
+    inputs:
+      java-version:
+        description: JDK major for Java builds (defaults to the project file when present, otherwise 25)
+        type: string
 permissions:
   contents: read
   packages: read
@@ -26,6 +30,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-gradle
+        with:
+          java-version: ${{ inputs.java-version }}
       - name: Build on the native platform without publishing
         env:
           GITHUB_TOKEN: ${{ github.token }}

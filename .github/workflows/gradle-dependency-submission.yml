@@ -1,6 +1,10 @@
 name: Gradle dependency submission
 on:
   workflow_call:
+    inputs:
+      java-version:
+        description: JDK major for Java builds (defaults to the project file when present, otherwise 25)
+        type: string
 permissions:
   contents: write
   packages: read
@@ -14,6 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: $/.github/actions/setup-java
+        with:
+          java-version: ${{ inputs.java-version }}
       - uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
