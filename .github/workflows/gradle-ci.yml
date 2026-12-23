@@ -1,6 +1,10 @@
 name: Gradle CI
 on:
   workflow_call:
+    inputs:
+      java-version:
+        description: JDK major for Java builds (defaults to the project file when present, otherwise 25)
+        type: string
 permissions:
   contents: read
   packages: read
@@ -29,6 +33,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: $/.github/actions/setup-gradle
+        with:
+          java-version: ${{ inputs.java-version }}
       - name: Build and test
         run: ./gradlew build
       - name: Cache Sonar packages

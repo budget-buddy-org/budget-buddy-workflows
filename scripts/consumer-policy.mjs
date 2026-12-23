@@ -18,7 +18,7 @@ export function checkConsumer(root, revision) {
   }
   const result = { revision, references: refs.length };
   const gradle = existsSync(join(root, 'build.gradle.kts'));
-  if (gradle) {
+  if (gradle && existsSync(join(root, '.java-version'))) {
     const java = readFileSync(join(root, '.java-version'), 'utf8').trim();
     if (!/^[1-9]\d*$/.test(java)) throw new Error('Expected a JDK major in .java-version');
     result.java = java;

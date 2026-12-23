@@ -7,10 +7,10 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | Component | Consumers | Responsibility |
 | --- | --- | --- |
 | `setup-node` action | Library tooling, contracts, web | Node/pnpm versions, frozen install, cache, GitHub Packages authentication |
-| `setup-java`, `setup-gradle` actions | API, MCP, contracts | Project JDK and Gradle setup/cache policy |
+| `setup-java`, `setup-gradle` actions | API, MCP, conventions, contracts | Project JDK and Gradle setup/cache policy |
 | `consumer-policy.yml` | API, MCP, contracts, web | Check workflow pins and project runtime versions |
 | `pr-title.yml` | API, MCP, contracts, web | Validate the squash commit title |
-| `gradle-ci.yml` | API, MCP server | Build/unit/integration tests, Sonar analysis, JAR artifact |
+| `gradle-ci.yml` | API, MCP server, conventions | Build/unit/integration tests, Sonar analysis, JAR artifact |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
 | `release.yml` | API, MCP, contracts, web | Repository-scoped App authentication and serialized semantic-release |
 | `gradle-dependency-submission.yml` | API, MCP | Dependency graph submission with package-read access |
@@ -21,9 +21,7 @@ Each consumer pins all shared workflows and actions to one full release commit S
 
 ## Runtime policy
 
-Each application owns its build runtimes. Update them in the application repository.
-
-- API, MCP and contracts use the JDK major in `.java-version` for both Gradle toolchains and CI. The Gradle Wrapper selects Gradle.
+- Java builds default to Temurin 25. Set the optional `java-version` input (for example `'26'`) on Java workflows and setup actions to override it. Use the same input for builds, image checks, publication and dependency submission. An existing `.java-version` (as in contracts) is used only when the input is omitted. Setup exports the selected major as the Gradle project property `budgetBuddyJavaVersion`. The Gradle Wrapper selects Gradle.
 - Web and contracts pin Node in `.node-version` and pnpm in `package.json` (`packageManager`). Use exact versions and regenerate the lockfile when pnpm changes.
 - Web keeps its Dockerfile's `ARG NODE_VERSION` default equal to `.node-version`. CI, native candidate builds and publication read the same project pins.
 

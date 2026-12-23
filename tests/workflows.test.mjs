@@ -1,7 +1,8 @@
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
 
@@ -277,7 +278,6 @@ test('Gradle scans use only the OIDC token and skip untrusted pull requests', ()
 test('setup, web image checks and publication resolve runtimes from the checkout', () => {
   const action = name => load(readFileSync(`.github/actions/${name}/action.yml`, 'utf8')).runs.steps;
   const versions = steps => steps.find(step => step.uses === '$/.github/actions/tool-versions');
-  assert.equal(action('setup-java')[0].with['java-version-file'], '.java-version');
   assert.equal(versions(action('setup-node')).with['working-directory'], '${{ steps.directory.outputs.path }}');
   assert.equal(versions(workflow('web-image-check').jobs.image.steps).with['working-directory'], '.');
   assert.equal(versions(action('image-metadata')).with['working-directory'], '.');
@@ -295,4 +295,36 @@ test('contracts release keeps the tooling Node but restores the project path for
     }).trim();
     assert.equal(path, profile === 'contracts' ? env.PROJECT_PATH : env.PATH);
   }
+});
+
+test('Java workflows forward the optional JDK major to setup-java', () => {
+  const input = '${{ inputs.java-version }}';
+  for (const name of ['gradle-ci', 'gradle-image-check', 'gradle-dependency-submission', 'build-image', 'release']) {
+    const config = workflow(name);
+    assert.equal(config.on.workflow_call.inputs['java-version'].type, 'string');
+    const setup = Object.values(config.jobs).flatMap(job => job.steps ?? [])
+      .find(step => /actions\/setup-(java|gradle)$/.test(step.uses));
+    assert.equal(setup.with['java-version'], input);
+  }
+  const gradle = load(readFileSync('.github/actions/setup-gradle/action.yml', 'utf8'));
+  assert.equal(gradle.runs.steps[0].with['java-version'], input);
+});
+
+test('Java setup selects the same major for Temurin and Gradle', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'java-setup-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const [select, install] = load(readFileSync('.github/actions/setup-java/action.yml', 'utf8')).runs.steps;
+  assert.equal(install.with['java-version'], '${{ steps.jdk.outputs.major }}');
+  function run(input, expected) {
+    const env = { ...process.env, JAVA_MAJOR: input, GITHUB_ENV: 'env', GITHUB_OUTPUT: 'output' };
+    for (const file of ['output', 'env']) writeFileSync(join(cwd, file), '');
+    execFileSync('bash', ['-ec', select.run], { cwd, env });
+    assert.equal(readFileSync(join(cwd, 'output'), 'utf8'), `major=${expected}\n`);
+    assert.equal(readFileSync(join(cwd, 'env'), 'utf8'), `ORG_GRADLE_PROJECT_budgetBuddyJavaVersion=${expected}\n`);
+  }
+  run('', '25');
+  writeFileSync(join(cwd, '.java-version'), '21\n');
+  run('', '21');
+  run('26', '26');
+  assert.throws(() => run('25\nOTHER=1'), /Command failed/);
 });

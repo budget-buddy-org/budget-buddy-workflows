@@ -2,6 +2,9 @@ name: Semantic release
 on:
   workflow_call:
     inputs:
+      java-version:
+        description: JDK major for Java builds (defaults to the project file when present, otherwise 25)
+        type: string
       profile:
         description: Choose application or contracts
         type: string
@@ -45,6 +48,8 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
       - uses: $/.github/actions/setup-java
         if: inputs.profile == 'contracts'
+        with:
+          java-version: ${{ inputs.java-version }}
       - uses: $/.github/actions/setup-node
         if: inputs.profile == 'contracts'
       - name: Managed release

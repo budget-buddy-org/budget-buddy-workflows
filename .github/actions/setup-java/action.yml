@@ -1,9 +1,29 @@
 name: Set up Budget Buddy Java
-description: Install the JDK declared by the consumer
+description: Install the project JDK and select the matching Gradle toolchain
+inputs:
+  java-version:
+    description: Optional JDK major override
+    required: false
 runs:
   using: composite
   steps:
+    - name: Select JDK major
+      id: jdk
+      shell: bash
+      env:
+        JAVA_MAJOR: ${{ inputs.java-version }}
+      run: |
+        if [[ -z "$JAVA_MAJOR" && -f .java-version ]]; then
+          JAVA_MAJOR=$(<.java-version)
+        fi
+        JAVA_MAJOR=${JAVA_MAJOR:-25}
+        if [[ ! "$JAVA_MAJOR" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error::Expected a positive JDK major version"
+          exit 1
+        fi
+        echo "major=$JAVA_MAJOR" >> "$GITHUB_OUTPUT"
+        echo "ORG_GRADLE_PROJECT_budgetBuddyJavaVersion=$JAVA_MAJOR" >> "$GITHUB_ENV"
     - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
-        java-version-file: .java-version
+        java-version: ${{ steps.jdk.outputs.major }}
         distribution: temurin

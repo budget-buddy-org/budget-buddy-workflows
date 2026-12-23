@@ -103,7 +103,7 @@ test('never fall back to main when the latest release is missing, mutable, or no
   }
 });
 
-test('Gradle-only consumers require a JDK major and no Node lockfile', () => {
+test('Gradle-only consumers allow an optional JDK major and reject Node lockfiles', () => {
   const root = fixture();
   try {
     rmSync(join(root, '.node-version'));
@@ -112,6 +112,7 @@ test('Gradle-only consumers require a JDK major and no Node lockfile', () => {
     rmSync(join(root, 'Dockerfile'));
     assert.throws(() => checkConsumer(root, sha), /Only Gradle/);
     writeFileSync(join(root, 'build.gradle.kts'), '');
+    assert.deepEqual(checkConsumer(root, sha), { revision: sha, references: 1 });
     writeFileSync(join(root, '.java-version'), 'latest');
     assert.throws(() => checkConsumer(root, sha), /JDK major/);
     writeFileSync(join(root, '.java-version'), '25\n');
