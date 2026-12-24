@@ -11,6 +11,7 @@ Caller repositories own their triggers, application commands, and contracts. Thi
 | `consumer-policy.yml` | API, MCP, contracts, web | Check workflow pins and project runtime versions |
 | `pr-title.yml` | API, MCP, contracts, web | Validate the squash commit title |
 | `gradle-ci.yml` | API, MCP server, conventions | Build/unit/integration tests, Sonar analysis, JAR artifact |
+| `publish-gradle.yml` | Contracts, conventions | Run `./gradlew publish -Pversion=...` on stable `vX.Y.Z` releases or manual tag runs. Callers grant contents read and packages write. |
 | `web-ci.yml` | Web | Lint, production build/type checks, tests |
 | `release.yml` | API, MCP, contracts, web | Repository-scoped App authentication and serialized semantic-release |
 | `gradle-dependency-submission.yml` | API, MCP | Dependency graph submission with package-read access |
