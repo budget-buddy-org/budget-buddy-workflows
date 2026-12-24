@@ -328,3 +328,26 @@ test('Java setup selects the requested Temurin major without Gradle properties',
   run('26', '26');
   assert.throws(() => run('25\nOTHER=1'), /Command failed/);
 });
+
+test('Gradle publication accepts stable release tags and manual tag retries', t => {
+  const config = workflow('publish-gradle');
+  assert.deepEqual(config.on, { workflow_call: null });
+  const { steps, if: condition } = config.jobs.publish;
+  const allowed = new Function('github', `return (${condition});`);
+  const release = { ref_type: 'tag', event_name: 'release', event: { action: 'published', release: { prerelease: false } } };
+  assert.equal(allowed(release), true);
+  assert.equal(allowed({ ...release, event_name: 'workflow_dispatch' }), true);
+  assert.equal(allowed({ ...release, ref_type: 'branch' }), false);
+  assert.equal(allowed({ ...release, event_name: 'push' }), false);
+  release.event.release.prerelease = true;
+  assert.equal(allowed(release), false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'publish-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const validate = tag => execFileSync('bash', ['-ec', steps[0].run + 'cat "$GITHUB_ENV"'], {
+    env: { GITHUB_REF_NAME: tag, GITHUB_ENV: join(dir, 'env') }, encoding: 'utf8',
+  });
+  assert.equal(validate('v1.0.23'), 'VERSION=1.0.23\n');
+  for (const tag of ['1.2.3', 'v1.2.3-rc', 'v01.2.3', 'main']) assert.throws(() => validate(tag));
+  assert.equal(steps.at(-1).run, './gradlew publish -Pversion="$VERSION"');
+});
